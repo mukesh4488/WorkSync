@@ -1,0 +1,99 @@
+# WorkSync — Technical Decisions
+
+Each decision is recorded as an ADR (Architecture Decision Record): what we chose, why, and what we gave up.
+Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
+
+---
+
+## ADR-001 — Modular monolith (2026-12-01)
+
+**Decision:** One NestJS API with clean internal modules. Only the collaboration server and the worker run as separate processes.
+**Why:** A monolith is far easier to build, debug and deploy. Collaboration (long-lived WebSockets) and workers (CPU/queue work) scale differently, so they are separate.
+**Trade-off:** Modules must never import each other's internals. They talk through exported services/events so they can be split into services later.
+
+## ADR-002 — npm workspaces (not pnpm) (2026-12-01)
+
+**Decision:** Use npm workspaces for the monorepo.
+**Why:** npm is already installed; fewer NestJS/Windows hoisting problems; nothing extra to learn.
+**Trade-off:** Slower installs than pnpm. Can migrate later.
+
+## ADR-003 — Shared `packages/database` (2026-12-01)
+
+**Decision:** Prisma schema, migrations and client live in `packages/database`, not in `apps/api`.
+**Why:** `api`, `worker` and `collaboration` all need the database.
+
+## ADR-004 — Hocuspocus as the Yjs server (2026-12-01)
+
+**Decision:** `apps/collaboration` uses Hocuspocus (a Yjs WebSocket server library). Socket.IO is still used for chat, notifications, presence and live board updates.
+**Why:** It provides `onAuthenticate` (permission check before joining), `onLoadDocument` / `onStoreDocument` (persistence) and reconnect handling, so we do not hand-write the Yjs sync protocol.
+**Trade-off:** One extra dependency beyond the listed stack (approved by project owner).
+
+## ADR-005 — Authentication design (2026-12-01)
+
+**Decision:**
+
+- Passwords hashed with **Argon2id**.
+- **Access JWT** (15 min) + **refresh token** (7–30 days, random, **stored hashed**, rotated on every use, reuse detection).
+- Both in **HTTP-only, Secure, SameSite=Lax** cookies. Tokens never reach JavaScript.
+- **CSRF:** SameSite cookies + strict `Origin` header check on state-changing requests + custom header (`X-Requested-With`) required.
+- Rate limiting on auth routes (NestJS Throttler, Redis-backed).
+  **Why:** Cookie auth avoids XSS token theft; rotation limits damage from a stolen refresh token.
+
+## ADR-006 — Tenant isolation (2026-12-01)
+
+**Decision:** Every tenant-owned table has an `organizationId` column (indexed). Access is enforced by (1) a global auth guard, (2) a `MembershipGuard` that loads the caller's role in the target organization, (3) services that **always** filter by `organizationId`. Cross-tenant tests are mandatory per module.
+**Why:** The worst possible bug is cross-tenant data leakage; central enforcement beats remembering filters.
+**Future option:** PostgreSQL Row-Level Security as a second safety net.
+
+## ADR-007 — Roles are organization-level (2026-12-01)
+
+**Decision:** Role lives on `OrganizationMember` (Owner, Admin, Project Manager, Developer, Member, Viewer). `ProjectMember` only decides who belongs to a project. `WorkspaceMember` is omitted for now.
+**Why:** Simpler permission model; fewer join tables. Can be added later if per-workspace roles are needed.
+
+## ADR-008 — Workflows stored as validated JSON (2026-12-01)
+
+**Decision:** Triggers, conditions and actions are JSON on `Workflow`, validated by Zod schemas in `packages/shared`. Executions and logs are real tables.
+**Why:** The shape of each action differs; separate tables add joins without adding safety. Zod gives the same validation.
+
+## ADR-009 — Outbox pattern for events (2026-12-01)
+
+**Decision:** Domain events (task updated, PR merged, …) are written to an `OutboxEvent` table **in the same database transaction** as the change. A dispatcher moves them to BullMQ. Workflow executions have a unique idempotency key `(workflowId, eventId)`.
+**Why:** No lost events if the server crashes; no double execution on retry.
+
+## ADR-010 — Threads and comments (2026-12-01)
+
+**Decision:** A thread reply is a `Message` with `parentId`. Task comments and document comments are separate tables.
+**Why:** Real foreign keys keep data valid; no polymorphic "type + id" columns.
+
+## ADR-011 — Secrets and tokens (2026-12-01)
+
+**Decision:** GitHub OAuth tokens are encrypted at rest (AES-256-GCM, key from environment) and never returned by any API. All secrets come from environment variables; `.env` is git-ignored; `.env.example` is committed.
+
+## ADR-014 — Pinned versions: NestJS 11 and Prisma 7.10 (2026-12-02)
+
+**Decision:** Use NestJS **11.x** (not 12) and Prisma **7.10.1** (not the 8.0 release candidate that npm tags `latest`).
+**Why:** NestJS 12 is a new ESM-only major release; 11 is the mature, widely documented line our security code is built on. Prisma's `latest` tag currently points to a release candidate; 7.10.1 is the newest stable.
+**Trade-off:** We will need a planned upgrade later. Revisit at Phase 14 (quality) or when 8.0 is stable.
+**Prisma 7 notes:** the client is generated into `packages/database/src/generated` (git-ignored, rebuilt by `npm run build`), connects through the `pg` driver adapter, and `datasource.url` lives in `prisma.config.ts`.
+
+## ADR-015 — Rate limiting storage (2026-12-02) — Status: OPEN
+
+**Decision (temporary):** `@nestjs/throttler` with its default in-memory store. Limits: 100 requests/min/IP globally; 10/min on login and register; 5/min on account deactivation.
+**Why:** Correct for a single API process and avoids an extra dependency now.
+**Must change:** Move to a Redis-backed store before running more than one API instance (Phase 15), otherwise each instance counts separately.
+
+## ADR-016 — Request validation with Zod (2026-12-02)
+
+**Decision:** Validate input with Zod schemas defined in `packages/shared`, applied by a small `ZodValidationPipe`, instead of class-validator DTO classes.
+**Why:** One schema serves both the backend and the frontend forms (React Hook Form + Zod), so rules cannot drift apart. Unknown fields are rejected on strict schemas (stops mass-assignment, e.g. trying to set `isActive` via profile update).
+
+## ADR-013 — MinIO temporarily disabled (2026-12-02) — Status: OPEN
+
+**Problem:** `minio/minio` is no longer on Docker Hub (community images stopped Oct 2025; the project is in maintenance/source-only mode). Compose could not pull it.
+**Decision (temporary):** Keep the `minio` service in `docker-compose.yml` behind the profile `object-storage` so it is skipped by default. Only PostgreSQL and Redis run for now.
+**Why not a random image:** Unknown third-party rebuilds of a storage server are a supply-chain risk. Candidates (Chainguard's `cgr.dev/chainguard/minio`, building MinIO from source, or an S3-compatible alternative such as SeaweedFS or Garage) will be evaluated for maintenance, licence and security before choosing.
+**Deadline:** Decide before Phase 5 (first file attachments). Application code will use the generic S3 API, so the provider can change without code changes.
+
+## ADR-012 — File storage (2026-12-01)
+
+**Decision:** S3-compatible API everywhere. MinIO in Docker for local development. Uploads validated by size and MIME type, served through signed URLs.

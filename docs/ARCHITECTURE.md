@@ -1,0 +1,106 @@
+# WorkSync — Architecture
+
+## 1. Overview
+
+WorkSync is a multi-tenant engineering collaboration platform. It is a **modular monolith** (one API) plus two helper processes (collaboration server, worker), a React frontend, PostgreSQL, Redis and S3-compatible storage.
+
+```
+Browser (React) ──REST──────▶ api (NestJS) ──▶ PostgreSQL
+      │                          │  └─ Socket.IO gateway (chat, presence, board events)
+      ├──WebSocket (Yjs)──▶ collaboration (Hocuspocus) ──▶ PostgreSQL
+      │                          │
+      │            outbox ───▶ BullMQ ───▶ Redis
+GitHub ──webhook──▶ api                      │
+                                             ▼
+                                        worker (workflows, notifications, GitHub events, AI jobs)
+Files ──▶ S3-compatible storage (MinIO locally)
+```
+
+## 2. Folder responsibilities
+
+| Folder                   | Responsibility                                                                                                                   |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`               | React + Vite + TypeScript UI. Never holds secrets. Calls `api` over REST and connects to Socket.IO and the collaboration server. |
+| `apps/api`               | NestJS. Authentication, authorization, business logic, REST, Socket.IO gateway, GitHub webhook endpoint, queues jobs.            |
+| `apps/collaboration`     | Hocuspocus Yjs server. Verifies the user may open a document, loads/saves Yjs state, shows presence/cursors.                     |
+| `apps/worker`            | BullMQ processors: workflow execution, notification delivery, GitHub event processing, scheduled jobs, AI jobs.                  |
+| `packages/database`      | Prisma schema, migrations, generated client, seed script.                                                                        |
+| `packages/shared`        | Zod schemas, enums (roles, statuses, priorities), DTO types used by frontend and backend.                                        |
+| `packages/config`        | Shared ESLint, Prettier and TypeScript configs.                                                                                  |
+| `infrastructure/docker`  | Dockerfiles, Compose helpers.                                                                                                    |
+| `infrastructure/scripts` | Helper scripts (setup, reset DB, etc.).                                                                                          |
+| `docs/`                  | Project documentation.                                                                                                           |
+
+## 3. Backend modules (inside `apps/api/src/modules`)
+
+`auth`, `users`, `organizations`, `invitations`, `workspaces`, `projects`, `tasks`, `comments`, `attachments`, `sprints`, `documents`, `channels`, `messages`, `notifications`, `activity`, `github`, `workflows`, `analytics`, `ai`, plus `common` (guards, filters, pipes) and `realtime` (Socket.IO gateway).
+
+**Module rules**
+
+1. A module owns its tables; other modules use its exported service, never its Prisma queries.
+2. Controllers are thin: validate (DTO) → call service → return.
+3. Services contain business rules and always receive the acting user + organization.
+4. Cross-module reactions happen via domain events (outbox), not direct calls.
+
+## 4. Security layers (request path)
+
+1. **Helmet / CORS / rate limiting** (global).
+2. **JwtAuthGuard** — reads the access cookie, loads user. Routes are private by default; `@Public()` opts out.
+3. **MembershipGuard** — resolves `organizationId` from route, loads caller's role. 403 if not a member.
+4. **RolesGuard / permission policies** — e.g. `@RequirePermission('task:update')`.
+5. **Service-level tenant filter** — every query includes `organizationId`.
+6. **Audit log** for sensitive actions (role change, delete, invite, integration connect).
+7. Errors pass through a global filter: no stack traces or internals to clients.
+
+### Role permission matrix (initial)
+
+| Capability                                 | Owner | Admin | PM  | Developer | Member | Viewer |
+| ------------------------------------------ | :---: | :---: | :-: | :-------: | :----: | :----: |
+| Delete organization / transfer ownership   |   ✔   |       |     |           |        |        |
+| Manage members & roles                     |   ✔   |   ✔   |     |           |        |        |
+| Manage workspaces, integrations, workflows |   ✔   |   ✔   |     |           |        |        |
+| Create/edit/archive projects, sprints      |   ✔   |   ✔   |  ✔  |           |        |        |
+| Create/edit tasks, documents, messages     |   ✔   |   ✔   |  ✔  |     ✔     |   ✔    |        |
+| Read everything they are a member of       |   ✔   |   ✔   |  ✔  |     ✔     |   ✔    |   ✔    |
+
+(Exact permission strings are defined in `packages/shared` during Phase 2/4 and tested.)
+
+## 5. Real-time design
+
+- **Socket.IO** (in `api`): authenticated on connect via cookie. Rooms: `org:{id}`, `project:{id}`, `channel:{id}`, `user:{id}`. Join is allowed only after a permission check. Redis adapter enables multiple API instances.
+- **Yjs / Hocuspocus** (in `collaboration`): `onAuthenticate` checks session + document permission. State stored as binary Yjs update in `Document`; periodic `DocumentVersion` snapshots for history/restore. Awareness protocol provides presence and live cursors. Offline edits merge on reconnect (CRDT).
+
+## 6. Workflow engine
+
+```
+Change happens in a service ──(same DB transaction)──▶ OutboxEvent row
+Dispatcher ──▶ BullMQ "events" queue ──▶ worker finds enabled matching workflows
+   ──▶ checks idempotency key (workflowId + eventId) ──▶ WorkflowExecution (QUEUED)
+   ──▶ evaluate conditions ──▶ run actions in order, each permission-checked
+   ──▶ logs per step (WorkflowExecutionLog) ──▶ status SUCCESS / FAILED
+Retries: exponential backoff, max attempts; manual retry only for safe (idempotent) actions.
+```
+
+Actions run as a "system actor" limited to the workflow's organization.
+
+## 7. GitHub integration flow
+
+OAuth connect → encrypted token stored → user selects repositories → webhook registered → `POST /webhooks/github` verifies HMAC signature (`X-Hub-Signature-256`) on the **raw body** → stores `GitHubEvent` keyed by `X-GitHub-Delivery` (unique, so duplicates are ignored) → queued → worker updates linked tasks, writes activity, emits events for workflows.
+
+## 8. API conventions
+
+- Base path `/api/v1`. JSON. Plural nouns: `/organizations/:orgId/projects`.
+- Success: the resource, or `{ data, meta }` for lists. Pagination: cursor-based for messages, page/limit elsewhere.
+- Errors: `{ statusCode, error, message, details? , requestId }`.
+- All input validated by DTOs (class-validator or Zod). Unknown properties rejected.
+- Swagger/OpenAPI generated at `/api/docs` (development only).
+
+## 9. Frontend routing (React Router)
+
+Public: `/`, `/login`, `/register`, `/forgot-password`.
+Private (inside app shell): `/onboarding/organization`, `/o/:orgSlug/dashboard`, `/o/:orgSlug/my-tasks`, `/o/:orgSlug/projects`, `.../projects/:id` (overview, board, list, calendar tabs), `.../tasks/:id`, `/documents`, `/documents/:id`, `/messages` (channels + DMs), `/sprints`, `/automations`, `/automations/:id`, `/automations/:id/history`, `/github`, `/analytics`, `/notifications`, `/settings/profile`, `/settings/organization`, `/settings/workspace`, `/settings/members`.
+Server state via TanStack Query; small client state (current org/workspace, UI) via Zustand; forms via React Hook Form + Zod.
+
+## 10. Environments
+
+Local: apps run on the host (`npm run dev`); Postgres, Redis, MinIO run in Docker Compose. Production: all apps containerised; migrations run as a separate step; health endpoints `/health` on each service.

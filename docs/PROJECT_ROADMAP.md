@@ -1,0 +1,37 @@
+# WorkSync — Project Roadmap
+
+Priority order (never sacrifice the higher for the lower):
+1 Architecture · 2 Secure backend · 3 Auth & permissions · 4 Real-time collaboration · 5 Workflow automation · 6 Projects/tasks · 7 GitHub · 8 Professional frontend · 9 Notifications & analytics · 10 AI
+
+Working rule: every phase ends with something runnable, tests, and an updated `IMPLEMENTATION_STATUS.md`. A feature is "done" only when tested.
+Size: S small · M medium · L large · XL very large.
+
+| Phase | Goal                        | Key deliverables                                                                                                                        | Exit check                               | Size |
+| ----- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ---- |
+| 0     | Requirements & architecture | 6 docs, decisions                                                                                                                       | Owner approves                           | S    |
+| 1     | Dev environment             | Git, monorepo, lint/format, Docker Compose (Postgres, Redis, MinIO), `.env.example`, scripts                                            | `npm run dev` starts; DB reachable       | S    |
+| 2     | Backend foundation          | NestJS, Prisma, identity+tenancy migration, validation, error filter, logging, auth (register/login/refresh/logout), guards, rate limit | Auth e2e tests pass                      | L    |
+| 3     | Frontend foundation         | Vite, Tailwind, shadcn/ui, router, app shell (sidebar/topbar), auth screens wired to API                                                | Register→login→protected page works      | L    |
+| 4     | Orgs & workspaces           | Orgs, members, invitations, roles, workspaces, tenant isolation tests, UI                                                               | Cross-tenant tests pass                  | L    |
+| 5     | Projects & tasks            | Projects, tasks, assignees, labels, comments, dependencies, Kanban/list/calendar, search/filter                                         | Full task flow tested                    | XL   |
+| 6     | Real-time collaboration     | Socket.IO, presence, Hocuspocus + Yjs + Tiptap, doc permissions, history, reconnect                                                     | Two browsers edit simultaneously         | XL   |
+| 7     | Team communication          | Channels, DMs, threads, typing, presence, history pagination, privacy tests                                                             | Private channel not visible to outsiders | L    |
+| 8     | Sprints & resources         | Sprints, capacity, workload, progress                                                                                                   | Calculations verified against DB         | L    |
+| 9     | GitHub                      | OAuth, repos, signed webhooks, PR↔task links, activity                                                                                  | Real repo event received                 | XL   |
+| 10    | Workflow automation         | Outbox, BullMQ, triggers/conditions/actions, retries, logs, builder UI                                                                  | PR-merged scenario passes                | XL   |
+| 11    | Notifications               | Center, unread count, preferences, real-time delivery                                                                                   | Delivery tested                          | M    |
+| 12    | Analytics                   | Real-data queries, charts, filters                                                                                                      | Numbers match DB                         | M    |
+| 13    | AI                          | Provider abstraction, summaries, risks, unavailable state                                                                               | Works configured and unconfigured        | M    |
+| 14    | Testing & quality           | Unit, integration, e2e (Playwright), tenant, real-time, workflow, webhook tests; performance & responsive checks                        | Suite green                              | L    |
+| 15    | Deployment                  | Production Docker, env config, migrations, health checks, logging                                                                       | Deployed app verified                    | L    |
+| 16    | Final documentation         | README, ER diagram, API docs, screenshots, demo script, limitations                                                                     | Fresh clone runs                         | M    |
+
+## Risk-driven ordering notes
+
+- Auth and tenant isolation come before any feature so every later module inherits them.
+- Outbox/event plumbing is introduced lightly in Phase 5 (task events) so Phase 10 plugs in without rewrites.
+- If time runs short, trim from the bottom of the priority list (AI, analytics polish) first.
+
+## Final acceptance demo
+
+See section 23 of the original specification (18-step demonstration). Each step maps to a phase above and is checked in Phase 14/16.

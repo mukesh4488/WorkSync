@@ -1,0 +1,38 @@
+{
+  "name": "worksync",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WorkSync - Engineering Team Collaboration and Project Intelligence Platform",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p apps/api/tsconfig.json",
+    "build:packages": "npm run build -w @worksync/shared -w @worksync/database",
+    "build": "npm run build:packages && npm run build -w @worksync/api",
+    "dev:api": "npm run build:packages && npm run start:dev -w @worksync/api",
+    "test": "npm run test -w @worksync/api",
+    "test:e2e": "npm run test:e2e -w @worksync/api",
+    "db:migrate": "npm run migrate:dev -w @worksync/database",
+    "db:studio": "npm run studio -w @worksync/database",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "docker:ps": "docker compose ps"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "prettier": "^3.10.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

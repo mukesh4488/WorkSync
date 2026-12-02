@@ -1,0 +1,6 @@
+{
+  "name": "@worksync/worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BullMQ background worker (added in Phase 10)"
+}
