@@ -1,6 +1,6 @@
 # WorkSync — Database Design (PostgreSQL + Prisma)
 
-Status: **Phase 2 migration `init_identity_tenancy` applied** (users, refresh_tokens, organizations, organization_members, invitations, workspaces, audit_logs). All other entities below are still design only and arrive in later phases. Tables use snake_case names via Prisma `@@map`; ids are UUID v7.
+Status: **Phase 2 migration `init_identity_tenancy` applied** (users, refresh_tokens, organizations, organization_members, invitations, workspaces, audit_logs). All other entities below are still design only and arrive in later phases. Tables use snake_case names via Prisma `@@map`; ids are UUID v7. **Phase 4 needed no new migration**: it uses `organizations`, `organization_members`, `invitations` and `workspaces` as designed (deleting an organization cascades to members, invitations and workspaces; `audit_logs.organizationId` is set to NULL so history survives).
 
 ## 1. Conventions
 

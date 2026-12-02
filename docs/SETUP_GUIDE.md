@@ -94,13 +94,13 @@ Postgres runs on 5432 and Redis on 6379 (MinIO is disabled for now, see 2b). The
 npm test
 ```
 
-Unit and component tests for the API and the website. Expected: `Tests: 20 passed` (API) and `Tests  19 passed` (web).
+Unit and component tests for the API and the website. Expected: `Tests: 31 passed` (API) and `Tests  29 passed` (web).
 
 ```powershell
 npm run test:e2e
 ```
 
-End-to-end tests. They automatically create and use a separate database called `worksync_test`, so your real data is never touched. Expected: `Tests: 38 passed`. Docker (Postgres) must be running.
+End-to-end tests. They automatically create and use a separate database called `worksync_test`, so your real data is never touched. Expected: `Tests: 98 passed`. Docker (Postgres) must be running.
 
 ## 3c. Useful commands
 

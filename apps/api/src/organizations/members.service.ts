@@ -1,0 +1,108 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  assignableRoles,
+  canManageMember,
+  type ChangeMemberRoleInput,
+  type MemberDto,
+} from '@worksync/shared';
+import { AuditService } from '../common/audit/audit.service';
+import type { OrgContext } from '../common/authenticated-request';
+import { PrismaService } from '../prisma/prisma.service';
+
+@Injectable()
+export class MembersService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async list(organizationId: string): Promise<MemberDto[]> {
+    const members = await this.prisma.organizationMember.findMany({
+      where: { organizationId },
+      include: { user: { select: { name: true, email: true, avatarUrl: true } } },
+      orderBy: { joinedAt: 'asc' },
+    });
+    return members.map((m) => ({
+      userId: m.userId,
+      name: m.user.name,
+      email: m.user.email,
+      avatarUrl: m.user.avatarUrl,
+      role: m.role,
+      joinedAt: m.joinedAt.toISOString(),
+    }));
+  }
+
+  private async findTarget(ctx: OrgContext, targetUserId: string) {
+    const target = await this.prisma.organizationMember.findUnique({
+      where: {
+        organizationId_userId: { organizationId: ctx.organizationId, userId: targetUserId },
+      },
+    });
+    if (!target) throw new NotFoundException('Member not found');
+    return target;
+  }
+
+  async changeRole(
+    ctx: OrgContext,
+    targetUserId: string,
+    input: ChangeMemberRoleInput,
+    ip?: string,
+  ): Promise<MemberDto> {
+    if (targetUserId === ctx.userId)
+      throw new BadRequestException('You cannot change your own role');
+    const target = await this.findTarget(ctx, targetUserId);
+
+    // You may only change people ranked below you, and only to roles below your own.
+    if (!canManageMember(ctx.role, target.role)) {
+      throw new ForbiddenException('You cannot change this member’s role');
+    }
+    if (!assignableRoles(ctx.role).includes(input.role)) {
+      throw new ForbiddenException('You cannot assign that role');
+    }
+
+    // The role condition makes this fail safely if the role changed a moment ago.
+    const updated = await this.prisma.organizationMember.updateMany({
+      where: { id: target.id, role: target.role },
+      data: { role: input.role },
+    });
+    if (updated.count !== 1)
+      throw new ConflictException('The member was changed by someone else. Reload and try again.');
+
+    await this.audit.record({
+      action: 'member.role_changed',
+      actorId: ctx.userId,
+      organizationId: ctx.organizationId,
+      targetType: 'user',
+      targetId: targetUserId,
+      ip,
+      metadata: { from: target.role, to: input.role },
+    });
+    return (await this.list(ctx.organizationId)).find((m) => m.userId === targetUserId)!;
+  }
+
+  async remove(ctx: OrgContext, targetUserId: string, ip?: string): Promise<void> {
+    if (targetUserId === ctx.userId) {
+      throw new BadRequestException('Use "Leave organization" to remove yourself');
+    }
+    const target = await this.findTarget(ctx, targetUserId);
+    if (!canManageMember(ctx.role, target.role)) {
+      throw new ForbiddenException('You cannot remove this member');
+    }
+    await this.prisma.organizationMember.delete({ where: { id: target.id } });
+    await this.audit.record({
+      action: 'member.removed',
+      actorId: ctx.userId,
+      organizationId: ctx.organizationId,
+      targetType: 'user',
+      targetId: targetUserId,
+      ip,
+      metadata: { role: target.role },
+    });
+  }
+}

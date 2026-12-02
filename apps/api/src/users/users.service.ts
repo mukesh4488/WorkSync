@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import type {
   ChangePasswordInput,
   DeactivateAccountInput,
@@ -37,6 +37,14 @@ export class UsersService {
   /** Deactivates (does not delete) the account and ends all sessions. */
   async deactivate(userId: string, input: DeactivateAccountInput, ip?: string): Promise<void> {
     await this.requirePassword(userId, input.password);
+
+    // An organization must never be left owned by an account that cannot sign in.
+    const owned = await this.prisma.organization.count({ where: { ownerId: userId } });
+    if (owned > 0) {
+      throw new ConflictException(
+        'You still own an organization. Transfer ownership or delete it before deactivating your account.',
+      );
+    }
     await this.prisma.user.update({
       where: { id: userId },
       data: { isActive: false, deactivatedAt: new Date() },

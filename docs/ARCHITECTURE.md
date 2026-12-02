@@ -98,8 +98,29 @@ OAuth connect → encrypted token stored → user selects repositories → webho
 ## 9. Frontend routing (React Router)
 
 Public: `/`, `/login`, `/register`, `/forgot-password`.
-Private (inside app shell): `/onboarding/organization`, `/o/:orgSlug/dashboard`, `/o/:orgSlug/my-tasks`, `/o/:orgSlug/projects`, `.../projects/:id` (overview, board, list, calendar tabs), `.../tasks/:id`, `/documents`, `/documents/:id`, `/messages` (channels + DMs), `/sprints`, `/automations`, `/automations/:id`, `/automations/:id/history`, `/github`, `/analytics`, `/notifications`, `/settings/profile`, `/settings/organization`, `/settings/workspace`, `/settings/members`.
+**As built in Phase 4:** `/dashboard` (redirects), `/organizations/new`, `/invite/:token`, `/settings/profile`, and under `/o/:orgSlug/`: `dashboard`, the planned module pages, and `settings/{profile,organization,workspace,members}`. The list below is the full target.
+
+Private (inside app shell): `/organizations/new`, `/o/:orgSlug/dashboard`, `/o/:orgSlug/my-tasks`, `/o/:orgSlug/projects`, `.../projects/:id` (overview, board, list, calendar tabs), `.../tasks/:id`, `/documents`, `/documents/:id`, `/messages` (channels + DMs), `/sprints`, `/automations`, `/automations/:id`, `/automations/:id/history`, `/github`, `/analytics`, `/notifications`, `/settings/profile`, `/settings/organization`, `/settings/workspace`, `/settings/members`.
 Server state via TanStack Query; small client state (current org/workspace, UI) via Zustand; forms via React Hook Form + Zod.
+
+### 9b. Organization API (implemented in Phase 4)
+
+All under `/api/v1`. "Perm" is the permission the route requires (checked by `MembershipGuard`; non-members always get 404).
+
+| Method and path                                              | Perm / rule                                  |
+| ------------------------------------------------------------ | -------------------------------------------- |
+| `GET /organizations`, `POST /organizations`                  | logged in (list shows only my memberships)   |
+| `GET /organizations/:orgId`                                  | any member                                   |
+| `PATCH /organizations/:orgId`                                | `org:update` (Owner, Admin)                  |
+| `DELETE /organizations/:orgId`                               | `org:delete` (Owner) + exact name + password |
+| `POST /organizations/:orgId/transfer-ownership`              | `org:transfer-ownership` (Owner) + password  |
+| `POST /organizations/:orgId/leave`                           | any member except Owner                      |
+| `GET /organizations/:orgId/members`                          | any member                                   |
+| `PATCH` / `DELETE /organizations/:orgId/members/:userId`     | `member:manage` + role hierarchy             |
+| `GET/POST /organizations/:orgId/invitations`, `DELETE …/:id` | `member:manage` + role hierarchy             |
+| `POST /invitations/preview`, `/accept`, `/reject`            | logged in + secret token + matching email    |
+| `GET /organizations/:orgId/workspaces[/:id]`                 | any member                                   |
+| `POST/PATCH/DELETE /organizations/:orgId/workspaces[/:id]`   | `workspace:manage` (Owner, Admin)            |
 
 ## 10. Environments
 

@@ -99,6 +99,23 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 - **Light theme only** for now; colours are CSS variables so a dark theme can be added later.
 - **shadcn/ui via its CLI** (components copied into `src/components/ui`). The CLI wrongly added an unrelated `cn` npm package and rewrote imports to it; we reverted to our own `@/lib/utils` and removed the package. After any future `shadcn add`, check `package.json` and imports for stray packages.
 
+## ADR-018 — Invitations by secret link, not by email address alone (2026-12-02)
+
+**Problem:** There is no email delivery yet, and registration does not verify email ownership. If "any account with the invited email may accept", an attacker could register with someone else's email address and take their invitation.
+**Decision:** An invitation carries a random 256-bit secret. The inviter sees the link once and shares it. Only the SHA-256 hash is stored. To accept, the person needs the secret **and** an account whose email equals the invited email. Links are single-use, expire after 7 days and can be revoked. All "not usable" cases return the same 404.
+**Trade-off:** Inviters must send the link themselves until email delivery exists (Phase 11). There is deliberately no "my pending invitations" list.
+
+## ADR-019 — Role hierarchy for managing members (2026-12-02)
+
+**Decision:** Roles have ranks (Owner 6 … Viewer 1). A person may change or remove only members ranked strictly below them, and may only grant roles strictly below their own. `OWNER` is not assignable; ownership moves only through the password-protected transfer. This lives in `packages/shared` (`canManageMember`, `assignableRoles`) so the API enforces it and the UI hides what the user cannot do.
+**Why:** Prevents privilege escalation (an Admin cannot create Admins, demote the Owner or remove another Admin) without a complicated permission matrix.
+**Related (ADR-007):** roles remain organization-level; no per-workspace roles yet.
+
+## ADR-020 — Organization URLs and tenant isolation in the UI (2026-12-02)
+
+**Decision:** All organization pages live under `/o/:orgSlug/…`. The slug is resolved only against the list of organizations the user belongs to, so an unknown or foreign address shows "not found" and never confirms existence. API routes use the organization's UUID and the server-side `MembershipGuard`; the slug is never trusted by the API. Slugs are generated from the name (safe characters only, random suffix on collision) and never change.
+**Also:** the last-used organization and selected workspace are remembered in `localStorage` (ids/addresses only, cleared on sign-out); the server re-checks access to whatever they point at.
+
 ## ADR-013 — MinIO temporarily disabled (2026-12-02) — Status: OPEN
 
 **Problem:** `minio/minio` is no longer on Docker Hub (community images stopped Oct 2025; the project is in maintenance/source-only mode). Compose could not pull it.

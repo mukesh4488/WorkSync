@@ -6,33 +6,35 @@ Rule: a feature moves to **Completed** only after it has been tested.
 
 ## Current phase
 
-**Phase 3 — Frontend foundation: implemented and tested. Awaiting owner review.**
+**Phase 4 — Organizations and workspaces: implemented and tested. Awaiting owner review.**
 
 ## Completed features (tested)
 
-**Phase 0–1**
+**Phase 0–1** — architecture docs, Git, monorepo, tooling, Docker (PostgreSQL + Redis).
 
-- Architecture docs; Git repo; npm-workspaces monorepo; TypeScript, ESLint, Prettier.
-- Docker Compose: PostgreSQL 16 + Redis 7 healthy (verified `psql` and `redis-cli ping`).
+**Phase 2 — backend foundation** — Prisma schema + first migration, NestJS API, authentication (rotating refresh tokens with theft detection, Argon2id, HttpOnly cookies, CSRF, rate limiting), account management, audit log, `MembershipGuard` tenant isolation.
 
-**Phase 2 — backend**
+**Phase 3 — frontend foundation** — Vite/React/Tailwind/shadcn app shell, auth screens, route guards, tab-safe session refresh, profile and security settings.
 
-- Prisma 7 schema + first migration `init_identity_tenancy`: `users`, `refresh_tokens`, `organizations`, `organization_members`, `invitations`, `workspaces`, `audit_logs`.
-- `packages/shared`: enums, permission matrix, Zod auth schemas (used by both API and web), time-zone validation.
-- NestJS 11 API: validated env config, structured logging, safe error filter, Helmet, CORS, health endpoints.
-- Authentication (register, login, rotating refresh tokens with theft detection, logout, me); account (profile, change password, deactivate).
-- Security: Argon2id, hashed refresh tokens, HttpOnly SameSite cookies, CSRF header + Origin check, rate limiting, audit log, private-by-default routes.
-- Authorization: `MembershipGuard` + `@RequirePermission` with tenant isolation (proven with test routes; real org routes in Phase 4).
+**Phase 4 — organizations and workspaces**
 
-**Phase 3 — frontend**
+_Backend (no new migration needed; Phase 2 tables were sufficient):_
 
-- Vite 8 + React 19 + TypeScript + Tailwind 4 + shadcn/ui (Radix). Design tokens in `src/index.css` (cool neutrals, one indigo accent, Inter font, light theme).
-- API client (`src/lib/api.ts`): cookies, CSRF header, automatic one-time session refresh and retry. Refresh is serialised across requests and across browser tabs (Web Locks), which removes the "two tabs log the user out" limitation.
-- Auth: login, register (with live validation from the shared Zod schemas and server-error mapping), forgot-password (honest "coming later"), route guards (`RequireAuth`, `GuestOnly`), safe `?next=` redirect (open-redirect protection), sign out.
-- App shell: responsive sidebar (drawer on mobile), top bar, user menu, breadcrumbs/page header, skip-to-content link.
-- Screens: landing, dashboard (no fake data), settings → profile & account (edit profile, change password, deactivate account — all connected to the API), 404.
-- Every sidebar item opens a real page: either implemented, or an explicit "Coming later" page naming the roadmap phase. Unavailable controls (organization switcher, search, notifications, help) are visibly disabled with a reason.
-- `npm run dev` starts API and web together (web on http://localhost:5173, `/api` proxied to the API).
+- Organizations: create (creator becomes Owner, default "General" workspace), list mine, details with counts, rename (Owner/Admin), delete (Owner only; must retype the exact name and re-enter the password; cascades to members, invitations, workspaces; audit row survives), transfer ownership (Owner only, password required, atomic), leave (not Owner).
+- Members: list, change role, remove — governed by a **role hierarchy**: you can only manage people ranked below you and only grant roles below your own, so an Admin cannot create Admins, demote the Owner or touch another Admin. `OWNER` is never assignable except by transfer.
+- Invitations: Owner/Admin create (7-day expiry, one live invitation per email), list pending, revoke. The invitee previews, accepts or declines using a **secret link**; only the SHA-256 hash is stored, the secret is shown once, it is single-use (race-safe) and the accepting account's email must match the invited email.
+- Workspaces: list, get, create, rename/describe, delete (never the last one). Always filtered by organization.
+- Safeguards: account deactivation is blocked while the user still owns an organization.
+- Every organization route is guarded by `MembershipGuard` + a required permission; outsiders always get 404 (the organization appears not to exist).
+
+_Frontend:_
+
+- First login → "create your organization" onboarding; `/dashboard` redirects to the last-used organization.
+- Routes moved under `/o/:orgSlug/…`; an unknown or foreign address shows "Organization not found".
+- Real organization switcher and workspace switcher in the sidebar (selection remembered, cleared on sign-out).
+- Organization dashboard (real member/workspace counts), Settings → Organization (edit, transfer, leave, delete dialogs), Workspaces (create, rename, delete, switch), Members & roles (role changes, removal, invitations, copy-link box), invitation acceptance page.
+- An invitation link survives the login/register detour (`?next=` preserved).
+- Buttons the user's role cannot use are hidden (convenience only; the server enforces everything).
 
 ## In progress
 
@@ -40,36 +42,40 @@ Nothing.
 
 ## Pending
 
-Phases 4–16 as listed in `PROJECT_ROADMAP.md`.
+Phases 5–16 as listed in `PROJECT_ROADMAP.md`.
 
 ## Known bugs / limitations
 
-- **Object storage (MinIO) disabled** — image removed from Docker Hub (ADR-013). Decide before Phase 5.
-- **Forgot-password / email verification not implemented** — needs an email provider (Phase 11). The screen says so.
-- **Rate limiter is in-memory** — move to Redis before multiple API instances (ADR-015).
-- **No dark mode** — tokens are light-only; adding a dark palette is a later polish item.
-- **Single JavaScript bundle (~750 kB, ~220 kB gzipped)** — acceptable now; route-level code splitting planned with the heavier screens (editor, charts).
-- **Logged-out page loads log two expected 401s** in the browser console (the "am I signed in?" check and its refresh attempt). Harmless; could be removed later with a non-cookie "session hint".
-- **Automatic token refresh was verified by unit tests only**, not live in a browser (access tokens last 15 minutes). A browser end-to-end test belongs to Phase 14 (Playwright).
-- Routes are flat (`/dashboard`, `/projects`, …). Phase 4 moves them under `/o/:orgSlug/…` once organizations exist.
-- **npm audit: 3 "high" findings** in `effect` (ReDoS), reachable only through the Prisma **CLI** config loader (dev tooling). Accepted; revisit when upgrading Prisma.
+- **Invitation links must be shared by hand** — email delivery does not exist yet (Phase 11). Because email addresses are **not verified**, the secret link is what proves the right person is joining, and the account email must also match.
+- **Registration does not verify email ownership** (Phase 11 will add email verification and password reset).
+- **Object storage (MinIO) disabled** — image removed from Docker Hub (ADR-013). Decide before Phase 5 (file attachments).
+- **Rate limiter is in-memory** — move to Redis before running several API instances (ADR-015).
+- **Organization slug cannot be changed** after creation (deliberate: URLs stay stable).
+- **No "pending invitations for me" list** — you need the link (deliberate, see ADR-018).
+- **Settings → Profile exists in two places** (`/settings/profile` for users without an organization, and inside each organization). Same screen.
+- **No dark mode**; **single ~790 kB JS bundle** (code splitting planned with heavier screens).
+- **Logged-out page loads log two expected 401s** in the browser console.
+- **Automatic token refresh verified by unit tests only** (not live); Playwright test planned in Phase 14.
+- **npm audit: 3 "high" findings** in `effect` (ReDoS), reachable only via the Prisma **CLI** config loader (dev tooling). Accepted; revisit when upgrading Prisma.
 - No Swagger/OpenAPI docs yet (Phase 16).
 
 ## Tests (run 2026-12-02)
 
 | Suite                              | Command            | Result                      |
 | ---------------------------------- | ------------------ | --------------------------- |
-| API unit (5 suites)                | `npm test`         | **20 passed**               |
-| Web unit/component (3 files)       | `npm test`         | **19 passed**               |
-| API end-to-end (3 suites, test DB) | `npm run test:e2e` | **38 passed**               |
-| Lint, format, type-check           | `npm run lint` etc | pass (all three workspaces) |
-| Production build (API + web)       | `npm run build`    | pass                        |
-| Manual browser check               | real Chrome pane   | see below                   |
+| API unit (7 suites)                | `npm test`         | **31 passed**               |
+| Web unit/component (6 files)       | `npm test`         | **29 passed**               |
+| API end-to-end (4 suites, test DB) | `npm run test:e2e` | **98 passed**               |
+| Lint, format, type-check, build    | `npm run lint` etc | pass (all three workspaces) |
 
-**Manual browser check (2026-12-02), all worked:** landing page; protected route redirects to login with `?next=`; register with live validation; session survives full page reload; edit profile (saved, toast, top bar updates); sign out; wrong password shows an error banner; correct login; "coming later" page; mobile layout and navigation drawer.
+**Phase 4 end-to-end coverage (60 tests):** create/list/details; slug uniqueness and safety; **16 cross-tenant probes** (an outsider gets 404 on every organization endpoint, and data stays untouched); rename permissions and protected fields; deletion safeguards (Owner-only, exact name, password, cascade, audit); ownership transfer; leaving; deactivation block; member listing without secrets; role-escalation attempts by Admins; removal rules; invitation lifecycle (hash-only storage, role limits, duplicates, accept once, wrong account, expired/unknown/malformed tokens, decline, revoke, cross-organization revoke by id, 3 simultaneous accepts → exactly one wins); workspaces (permissions, unique addresses, last-workspace rule, cross-organization workspace ids).
 
-**Bugs found by the browser check and fixed:** (1) valid time zone `Asia/Kolkata` rejected because Chrome lists the alias `Asia/Calcutta` — now validated with `Intl` on both client and server (+ API test); (2) brief render error while signing out — user now provided via context inside `RequireAuth` (+ regression test); (3) clipped organization tile and a stray tooltip when opening the mobile drawer.
+**Test strength check:** I deliberately removed the organization filter from the workspace lookup; the isolation test failed (200 instead of 404). The code was restored and the test passes.
+
+**Manual browser check (2026-12-02), all worked:** onboarding → create organization; invite by email → copy link; open link logged out → register (link preserved) → accept → Member view without admin controls; used link now shows "Invitation not available"; foreign organization address shows "not found"; direct API probes as a Member returned 403/403/404; Owner changed the role through the UI; create/switch workspace (persisted across reload); delete dialog refused a wrong name, then deleted the organization (redirect to onboarding, database empty, audit trail intact).
+
+**Defects found by the browser check and fixed:** duplicated page headers inside Settings sub-pages (now a single header with a section heading). (Earlier phases: shadcn CLI again added a stray `cn` package — removed; see ADR-017.)
 
 ## Next development task
 
-Phase 4 — Organizations and workspaces: create/edit/delete organization, members, invitations, roles, workspaces, tenant-isolation tests, and the matching screens (organization switcher, members & roles, settings).
+Phase 5 — Projects and tasks: project and task APIs, assignees, labels, comments, dependencies, Kanban/list/calendar views, search and filters. Before starting, decide the object-storage replacement (ADR-013) because task attachments need it.

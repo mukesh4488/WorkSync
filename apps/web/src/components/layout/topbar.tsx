@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useLogout, useUser } from '@/features/auth/use-auth';
+import { useOptionalOrg } from '@/features/organizations/org-context';
 import { SidebarContent } from './sidebar';
 
 function initials(name: string): string {
@@ -60,6 +61,8 @@ function UnavailableButton({
 export function Topbar() {
   const user = useUser();
   const logout = useLogout();
+  const orgCtx = useOptionalOrg();
+  const profilePath = `${orgCtx?.basePath ?? ''}/settings/profile`;
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
@@ -128,7 +131,7 @@ export function Topbar() {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <Link to="/settings/profile">
+              <Link to={profilePath}>
                 <User /> Profile &amp; account
               </Link>
             </DropdownMenuItem>

@@ -6,17 +6,25 @@ import { ForgotPasswordPage } from '@/features/auth/forgot-password-page';
 import { LoginPage } from '@/features/auth/login-page';
 import { RegisterPage } from '@/features/auth/register-page';
 import { GuestOnly, RequireAuth } from '@/features/auth/route-guards';
+import { CreateOrganizationPage } from '@/features/organizations/create-organization-page';
+import { HomeRedirect } from '@/features/organizations/home-redirect';
+import { InvitePage } from '@/features/organizations/invite-page';
+import { MembersPage } from '@/features/organizations/members-page';
+import { OrgDashboardPage } from '@/features/organizations/org-dashboard-page';
+import { OrgLayout } from '@/features/organizations/org-layout';
+import { OrgSettingsPage } from '@/features/organizations/org-settings-page';
+import { WorkspaceSettingsPage } from '@/features/organizations/workspace-settings-page';
 import { ProfilePage } from '@/features/settings/profile-page';
 import { SettingsLayout } from '@/features/settings/settings-layout';
-import { DashboardPage } from '@/pages/dashboard-page';
 import { LandingPage } from '@/pages/landing-page';
 import { NotFoundPage } from '@/pages/not-found-page';
 
 // One honest "coming later" page per roadmap screen, generated from the nav config.
+// Paths are relative to /o/:orgSlug.
 const plannedRoutes: RouteObject[] = [...NAV_ITEMS, ...EXTRA_PLANNED_ROUTES]
   .filter((item) => item.status === 'planned')
   .map((item) => ({
-    path: item.to,
+    path: item.to.replace(/^\//, ''),
     element: (
       <ComingSoon
         title={item.label}
@@ -26,24 +34,6 @@ const plannedRoutes: RouteObject[] = [...NAV_ITEMS, ...EXTRA_PLANNED_ROUTES]
       />
     ),
   }));
-
-const plannedSettings = [
-  {
-    path: 'organization',
-    title: 'Organization settings',
-    planned: ['Name and details', 'Ownership transfer', 'Delete organization (with safeguards)'],
-  },
-  {
-    path: 'workspace',
-    title: 'Workspace settings',
-    planned: ['Workspace name and description', 'Create and switch workspaces'],
-  },
-  {
-    path: 'members',
-    title: 'Members & roles',
-    planned: ['Invite members by email', 'Assign roles', 'Remove members'],
-  },
-];
 
 export const router = createBrowserRouter([
   { path: '/', element: <LandingPage /> },
@@ -58,21 +48,48 @@ export const router = createBrowserRouter([
   {
     element: <RequireAuth />,
     children: [
+      // Sends the user to their organization (or to "create one").
+      { path: '/dashboard', element: <HomeRedirect /> },
+      { path: '/organizations/new', element: <CreateOrganizationPage /> },
+      { path: '/invite/:token', element: <InvitePage /> },
+
+      // Account settings that work even before the user has an organization.
       {
         element: <AppShell />,
         children: [
-          { path: '/dashboard', element: <DashboardPage /> },
-          ...plannedRoutes,
           {
             path: '/settings',
             element: <SettingsLayout />,
             children: [
               { index: true, element: <Navigate to="profile" replace /> },
               { path: 'profile', element: <ProfilePage /> },
-              ...plannedSettings.map((s) => ({
-                path: s.path,
-                element: <ComingSoon title={s.title} phase={4} planned={s.planned} />,
-              })),
+            ],
+          },
+        ],
+      },
+
+      // Everything that belongs to one organization.
+      {
+        path: '/o/:orgSlug',
+        element: <OrgLayout />,
+        children: [
+          {
+            element: <AppShell />,
+            children: [
+              { index: true, element: <Navigate to="dashboard" replace /> },
+              { path: 'dashboard', element: <OrgDashboardPage /> },
+              ...plannedRoutes,
+              {
+                path: 'settings',
+                element: <SettingsLayout />,
+                children: [
+                  { index: true, element: <Navigate to="profile" replace /> },
+                  { path: 'profile', element: <ProfilePage /> },
+                  { path: 'organization', element: <OrgSettingsPage /> },
+                  { path: 'workspace', element: <WorkspaceSettingsPage /> },
+                  { path: 'members', element: <MembersPage /> },
+                ],
+              },
             ],
           },
         ],

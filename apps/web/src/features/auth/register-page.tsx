@@ -3,18 +3,22 @@ import { registerSchema, type RegisterInput } from '@worksync/shared';
 import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Field, PasswordField } from '@/components/forms/field';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api';
 import { applyServerErrors } from '@/lib/form-errors';
+import { safeRedirectPath } from '@/lib/safe-redirect';
 import { AuthLayout } from './auth-layout';
 import { useRegister } from './use-auth';
 
 export function RegisterPage() {
   const navigate = useNavigate();
   const registerUser = useRegister();
+  const [params] = useSearchParams();
   const [formError, setFormError] = useState<string | null>(null);
+  const next = params.get('next');
+  const nextQuery = next ? `?next=${encodeURIComponent(next)}` : '';
 
   const {
     register,
@@ -27,7 +31,7 @@ export function RegisterPage() {
     setFormError(null);
     try {
       await registerUser.mutateAsync(values);
-      void navigate('/dashboard', { replace: true });
+      void navigate(safeRedirectPath(next), { replace: true });
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         setError('email', { type: 'server', message: error.message });
@@ -44,7 +48,7 @@ export function RegisterPage() {
       footer={
         <>
           Already have an account?{' '}
-          <Link to="/login" className="text-primary font-medium hover:underline">
+          <Link to={`/login${nextQuery}`} className="text-primary font-medium hover:underline">
             Sign in
           </Link>
         </>

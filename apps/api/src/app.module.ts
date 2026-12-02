@@ -11,6 +11,7 @@ import { AuditModule } from './common/audit/audit.service';
 import { CsrfGuard } from './common/csrf.guard';
 import { Env, validateEnv } from './config/env';
 import { HealthController } from './health/health.controller';
+import { OrganizationsModule } from './organizations/organizations.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { UsersModule } from './users/users.module';
 
@@ -54,6 +55,7 @@ import { UsersModule } from './users/users.module';
     AuditModule,
     AuthModule,
     UsersModule,
+    OrganizationsModule,
   ],
   controllers: [HealthController],
   providers: [

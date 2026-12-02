@@ -16,6 +16,9 @@ export function LoginPage() {
   const [params] = useSearchParams();
   const login = useLogin();
   const [formError, setFormError] = useState<string | null>(null);
+  // Keep "where the user was going" (e.g. an invitation link) when they switch to Register.
+  const next = params.get('next');
+  const nextQuery = next ? `?next=${encodeURIComponent(next)}` : '';
 
   const {
     register,
@@ -41,7 +44,7 @@ export function LoginPage() {
       footer={
         <>
           New to WorkSync?{' '}
-          <Link to="/register" className="text-primary font-medium hover:underline">
+          <Link to={`/register${nextQuery}`} className="text-primary font-medium hover:underline">
             Create an account
           </Link>
         </>

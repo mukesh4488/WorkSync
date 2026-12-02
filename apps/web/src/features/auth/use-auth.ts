@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PublicUser } from '@worksync/shared';
 import { useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useWorkspaceStore } from '@/features/organizations/workspace-store';
 import * as authApi from './auth-api';
 import { UserContext } from './user-context';
 
@@ -47,6 +48,7 @@ export function useLogout() {
     mutationFn: authApi.logout,
     // Whether or not the server call worked, forget everything cached for this user.
     onSettled: () => {
+      useWorkspaceStore.getState().clear(); // don't carry one person's last organization to the next
       queryClient.clear();
       queryClient.setQueryData(authKeys.me, null);
       void navigate('/login', { replace: true });
