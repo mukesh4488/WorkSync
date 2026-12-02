@@ -30,18 +30,23 @@ docker --version
 
 If it complains about virtualization, enable "Virtualization" (Intel VT-x / AMD-V) in BIOS.
 
-## 2b. Known limitation: object storage (MinIO) is temporarily disabled
+## 2b. Object storage (MinIO from Chainguard)
 
-File storage (S3-compatible) was planned to use MinIO. The official `minio/minio` image is **no longer published on Docker Hub** (MinIO stopped distributing community images in October 2025), so `docker compose up` failed when pulling it.
+File attachments are stored in S3-compatible object storage. The official `minio/minio` image is **no longer published on Docker Hub** (MinIO stopped distributing community images in October 2025), so WorkSync uses **Chainguard's maintained build of MinIO**: `cgr.dev/chainguard/minio` (see `DECISIONS.md`, ADR-013).
 
-What we did:
+- `docker compose up -d` starts PostgreSQL, Redis **and MinIO**. No extra login is needed to pull the image.
+- The API is at http://localhost:9000 and the web console at http://localhost:9001. Sign in with `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` from your `.env` (defaults are for local development only).
+- The image is **pinned by digest** in `docker-compose.yml`, so everyone runs exactly the build we verified (MinIO `RELEASE.2026-11-23T00-10-37Z`). It has no shell tools such as curl, so the health check uses bash directly.
+- MinIO is licensed **AGPLv3**. Running it as a separate service in Docker is fine; if WorkSync is ever distributed commercially, re-check the license terms.
 
-- The `minio` service is still in `docker-compose.yml` but sits behind the Compose profile `object-storage`, so it is **skipped by default**. Nothing was deleted.
-- `docker compose up -d` now starts only **PostgreSQL** and **Redis**.
-- Impact: none until file uploads are built (task attachments, chat files — Phase 5 and 7). Phases 1–4 do not need object storage.
-- Decision pending: choose a maintained S3-compatible replacement before Phase 5 (tracked in `DECISIONS.md`, ADR-013). The app will talk to storage through the standard S3 API, so swapping providers does not change application code.
+**Updating the image** (do this occasionally for security fixes):
 
-Do **not** run `docker compose --profile object-storage up` yet; it will fail on the missing image.
+```powershell
+docker pull cgr.dev/chainguard/minio:latest
+docker image inspect cgr.dev/chainguard/minio:latest --format "{{index .RepoDigests 0}}"
+```
+
+Copy the printed `sha256:…` into the `image:` line of `docker-compose.yml`, run `docker compose up -d`, and check `docker compose ps` shows `healthy`.
 
 ## 3. First-time project setup
 
@@ -86,7 +91,7 @@ Success looks like two coloured log streams, `[api]` ending with "WorkSync API l
 
 Press `Ctrl+C` in the terminal to stop both. To run only one, use `npm run dev:api` or `npm run dev:web`.
 
-Postgres runs on 5432 and Redis on 6379 (MinIO is disabled for now, see 2b). The browser only talks to port 5173; Vite forwards `/api` requests to the API on 4000, so login cookies work exactly as they will in production.
+Postgres runs on 5432, Redis on 6379 and MinIO on 9000 (console 9001, see 2b). The browser only talks to port 5173; Vite forwards `/api` requests to the API on 4000, so login cookies work exactly as they will in production.
 
 ## 3b. Running the tests
 

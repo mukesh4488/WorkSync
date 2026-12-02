@@ -48,7 +48,7 @@ Phases 5–16 as listed in `PROJECT_ROADMAP.md`.
 
 - **Invitation links must be shared by hand** — email delivery does not exist yet (Phase 11). Because email addresses are **not verified**, the secret link is what proves the right person is joining, and the account email must also match.
 - **Registration does not verify email ownership** (Phase 11 will add email verification and password reset).
-- **Object storage (MinIO) disabled** — image removed from Docker Hub (ADR-013). Decide before Phase 5 (file attachments).
+- **Object storage:** the upstream MinIO image was removed from Docker Hub; WorkSync now uses Chainguard's build, pinned by digest (ADR-013, resolved). Verified with an S3 round trip. The application-side storage code and bucket creation arrive with attachments (Phase 5). License is AGPLv3 (see ADR-013).
 - **Rate limiter is in-memory** — move to Redis before running several API instances (ADR-015).
 - **Organization slug cannot be changed** after creation (deliberate: URLs stay stable).
 - **No "pending invitations for me" list** — you need the link (deliberate, see ADR-018).
@@ -78,4 +78,4 @@ Phases 5–16 as listed in `PROJECT_ROADMAP.md`.
 
 ## Next development task
 
-Phase 5 — Projects and tasks: project and task APIs, assignees, labels, comments, dependencies, Kanban/list/calendar views, search and filters. Before starting, decide the object-storage replacement (ADR-013) because task attachments need it.
+Phase 5 — Projects and tasks: project and task APIs, assignees, labels, comments, dependencies, Kanban/list/calendar views, search and filters. Object storage is ready for task attachments (ADR-013 resolved).

@@ -116,13 +116,15 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 **Decision:** All organization pages live under `/o/:orgSlug/…`. The slug is resolved only against the list of organizations the user belongs to, so an unknown or foreign address shows "not found" and never confirms existence. API routes use the organization's UUID and the server-side `MembershipGuard`; the slug is never trusted by the API. Slugs are generated from the name (safe characters only, random suffix on collision) and never change.
 **Also:** the last-used organization and selected workspace are remembered in `localStorage` (ids/addresses only, cleared on sign-out); the server re-checks access to whatever they point at.
 
-## ADR-013 — MinIO temporarily disabled (2026-12-02) — Status: OPEN
+## ADR-013 — Object storage: Chainguard's MinIO image (2026-12-02) — Status: RESOLVED
 
-**Problem:** `minio/minio` is no longer on Docker Hub (community images stopped Oct 2025; the project is in maintenance/source-only mode). Compose could not pull it.
-**Decision (temporary):** Keep the `minio` service in `docker-compose.yml` behind the profile `object-storage` so it is skipped by default. Only PostgreSQL and Redis run for now.
-**Why not a random image:** Unknown third-party rebuilds of a storage server are a supply-chain risk. Candidates (Chainguard's `cgr.dev/chainguard/minio`, building MinIO from source, or an S3-compatible alternative such as SeaweedFS or Garage) will be evaluated for maintenance, licence and security before choosing.
-**Deadline:** Decide before Phase 5 (first file attachments). Application code will use the generic S3 API, so the provider can change without code changes.
+**Problem:** `minio/minio` is no longer on Docker Hub (community images stopped Oct 2025; the upstream project is in maintenance/source-only mode). Compose could not pull it, and we do not want an unvetted third-party rebuild of a storage server (supply-chain risk).
+**Decision:** Use `cgr.dev/chainguard/minio`, Chainguard's maintained build of MinIO from source. It was chosen over Garage and deferring attachments because it is the closest drop-in (same S3 API, same configuration) and comes from a security-focused publisher.
+**Verified (2026-12-02):** pulls without authentication; MinIO `RELEASE.2026-11-23T00-10-37Z`; runs as a non-root user (65532); can write its data volume; container health check passes and was shown to fail on a closed port and on a non-200 answer; an S3 round trip (create bucket, upload, download and compare, list, delete) succeeds with the AWS SDK; wrong credentials are rejected.
+**Pinned by digest** (`sha256:8cde9032…acae0e`) in `docker-compose.yml` for reproducibility. Chainguard's free tier publishes only `latest`, so security updates are picked up by deliberately re-pinning (procedure in `SETUP_GUIDE.md` 2b).
+**Trade-offs:** (1) AGPLv3 license — fine for running it as a separate service; revisit if WorkSync is distributed commercially. (2) The free image has no `mc` client or curl, so health checking uses bash; bucket setup will be done from the application through the S3 API. (3) Digest pinning means no automatic updates.
+**Exit plan:** the application uses only the generic S3 API, so the provider can be swapped (for example to Garage or a cloud S3) without application code changes.
 
 ## ADR-012 — File storage (2026-12-01)
 
-**Decision:** S3-compatible API everywhere. MinIO in Docker for local development. Uploads validated by size and MIME type, served through signed URLs.
+**Decision:** S3-compatible API everywhere. MinIO (Chainguard build, ADR-013) in Docker for local development. Uploads validated by size and MIME type, served through signed URLs.

@@ -38,15 +38,13 @@ services:
       timeout: 5s
       retries: 10
 
-  # TEMPORARILY DISABLED (2026-12-02): the official `minio/minio` image is no
-  # longer published on Docker Hub (MinIO stopped community images in Oct 2025).
-  # The `profiles` line below makes `docker compose up` skip this service while
-  # keeping its configuration. Do NOT re-enable until a vetted S3-compatible
-  # replacement is chosen (see docs/DECISIONS.md ADR-013). Then update `image`
-  # and remove `profiles`.
+  # S3-compatible object storage (file attachments). The official `minio/minio`
+  # image is no longer published, so we use Chainguard's maintained build of MinIO
+  # (see docs/DECISIONS.md ADR-013). The image is pinned by digest so everyone gets
+  # exactly the build we verified; to update it, see docs/SETUP_GUIDE.md section 2b.
+  # Verified: cgr.dev/chainguard/minio:latest -> MinIO RELEASE.2026-11-23T00-10-37Z
   minio:
-    profiles: ['object-storage']
-    image: minio/minio:latest
+    image: cgr.dev/chainguard/minio@sha256:8cde9032435b9e5c99e2b19a72307e42ee733c8f7e00c918752a146564acae0e
     container_name: worksync-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -59,7 +57,13 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ['CMD', 'mc', 'ready', 'local']
+      # The image has no curl/wget/mc, so bash itself makes the HTTP request to
+      # MinIO's liveness endpoint and checks for "200". (`$$` = a literal `$` in Compose.)
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /minio/health/live HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && read -r line <&3 && [[ "$$line" == *" 200 "* ]]'
       interval: 10s
       timeout: 5s
       retries: 10
