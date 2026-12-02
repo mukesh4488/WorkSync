@@ -1,5 +1,6 @@
 // ESLint "flat config". Lints every TypeScript file in the monorepo.
 import js from '@eslint/js';
+import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
@@ -15,6 +16,8 @@ export default tseslint.config(
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  // React rules (hooks must be called correctly) apply to the frontend only.
+  { files: ['apps/web/**/*.{ts,tsx}'], ...reactHooks.configs.flat.recommended },
   {
     rules: {
       // We avoid `any` (see project code-quality rules).

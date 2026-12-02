@@ -87,6 +87,18 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 **Decision:** Validate input with Zod schemas defined in `packages/shared`, applied by a small `ZodValidationPipe`, instead of class-validator DTO classes.
 **Why:** One schema serves both the backend and the frontend forms (React Hook Form + Zod), so rules cannot drift apart. Unknown fields are rejected on strict schemas (stops mass-assignment, e.g. trying to set `isActive` via profile update).
 
+## ADR-017 — Frontend foundations (2026-12-02)
+
+**Decisions:**
+
+- **Same-origin API via Vite proxy.** In development the browser talks only to `localhost:5173`; Vite forwards `/api` to the API. Cookies stay first-party and behave like production behind one domain.
+- **Shared package consumed as TypeScript source** in the web app (Vite alias to `packages/shared/src`), so no build step is needed in the browser.
+- **Refresh tokens are single-use**, so the client serialises refreshes: one at a time per tab (shared promise) and across tabs (Web Locks API).
+- **The logged-in user is provided by React context inside `RequireAuth`**, not read from the query cache by each screen. This makes it impossible to render a private screen in a logged-out state during sign-out.
+- **No pretend features:** unbuilt screens render an explicit "Coming later" page (from one config file, `nav-config.ts`) and unavailable controls are disabled with a stated reason.
+- **Light theme only** for now; colours are CSS variables so a dark theme can be added later.
+- **shadcn/ui via its CLI** (components copied into `src/components/ui`). The CLI wrongly added an unrelated `cn` npm package and rewrote imports to it; we reverted to our own `@/lib/utils` and removed the package. After any future `shadcn add`, check `package.json` and imports for stray packages.
+
 ## ADR-013 — MinIO temporarily disabled (2026-12-02) — Status: OPEN
 
 **Problem:** `minio/minio` is no longer on Docker Hub (community images stopped Oct 2025; the project is in maintenance/source-only mode). Compose could not pull it.

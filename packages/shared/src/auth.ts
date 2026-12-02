@@ -33,10 +33,30 @@ export const loginSchema = z.object({
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 
+/**
+ * True if the runtime knows this IANA time zone (e.g. "Asia/Kolkata").
+ * Asking Intl directly is more reliable than checking a list, because lists
+ * differ between engines (Chrome lists the older alias "Asia/Calcutta").
+ */
+export function isValidTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const updateProfileSchema = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
-    timezone: z.string().trim().min(1).max(64).optional(),
+    timezone: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .refine(isValidTimeZone, 'Choose a valid time zone')
+      .optional(),
   })
   .strict();
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;

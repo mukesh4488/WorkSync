@@ -295,6 +295,16 @@ describe('Authentication (e2e)', () => {
       expect(res.body.user).toMatchObject({ name: 'Ada L.', timezone: 'Asia/Kolkata' });
     });
 
+    it('accepts time zone aliases such as Asia/Kolkata but rejects made-up ones', async () => {
+      const b = browser(app);
+      await registerUser(b, 'ada@example.com');
+      const ok = await b.patch('/api/v1/users/me').send({ timezone: 'Asia/Kolkata' });
+      expect(ok.status).toBe(200);
+      const bad = await b.patch('/api/v1/users/me').send({ timezone: 'Mars/Olympus_Mons' });
+      expect(bad.status).toBe(400);
+      expect(bad.body.details[0].field).toBe('timezone');
+    });
+
     it('refuses to change email or password hash through the profile endpoint', async () => {
       const b = browser(app);
       await registerUser(b, 'ada@example.com');

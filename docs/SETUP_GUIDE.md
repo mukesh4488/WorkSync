@@ -73,14 +73,20 @@ npm run build:packages
 npm run db:migrate
 ```
 
-Start the API (it rebuilds the shared packages first, then watches for changes):
+Start the whole app (API and website together; it rebuilds the shared packages first, then watches for changes):
 
 ```powershell
-npm run dev:api
+npm run dev
 ```
 
-Check it: open http://localhost:4000/api/v1/health/ready. Expected: `{"status":"ok","database":"up"}`.
-Postgres runs on 5432 and Redis on 6379 (MinIO is disabled for now, see 2b). The web app (port 5173) arrives in Phase 3.
+Success looks like two coloured log streams, `[api]` ending with "WorkSync API listening on http://localhost:4000/api/v1" and `[web]` showing `Local: http://localhost:5173/`.
+
+- Website: open http://localhost:5173 and click **Get started** to create an account.
+- API health check: http://localhost:4000/api/v1/health/ready should show `{"status":"ok","database":"up"}`.
+
+Press `Ctrl+C` in the terminal to stop both. To run only one, use `npm run dev:api` or `npm run dev:web`.
+
+Postgres runs on 5432 and Redis on 6379 (MinIO is disabled for now, see 2b). The browser only talks to port 5173; Vite forwards `/api` requests to the API on 4000, so login cookies work exactly as they will in production.
 
 ## 3b. Running the tests
 
@@ -88,13 +94,13 @@ Postgres runs on 5432 and Redis on 6379 (MinIO is disabled for now, see 2b). The
 npm test
 ```
 
-Unit tests. Expected: `Tests: 20 passed`.
+Unit and component tests for the API and the website. Expected: `Tests: 20 passed` (API) and `Tests  19 passed` (web).
 
 ```powershell
 npm run test:e2e
 ```
 
-End-to-end tests. They automatically create and use a separate database called `worksync_test`, so your real data is never touched. Expected: `Tests: 37 passed`. Docker (Postgres) must be running.
+End-to-end tests. They automatically create and use a separate database called `worksync_test`, so your real data is never touched. Expected: `Tests: 38 passed`. Docker (Postgres) must be running.
 
 ## 3c. Useful commands
 
@@ -102,7 +108,8 @@ End-to-end tests. They automatically create and use a separate database called `
 | ----------------------------------- | ------------------------------------------- |
 | `npm run lint` / `npm run format`   | Check code quality / auto-format            |
 | `npm run typecheck`                 | Check TypeScript types                      |
-| `npm run build`                     | Build shared packages and the API           |
+| `npm run build`                     | Build shared packages, the API and the web  |
+| `npm run dev`                       | Run API + website together (development)    |
 | `npm run db:migrate`                | Apply database changes (creates new tables) |
 | `npm run db:studio`                 | Open a visual database browser              |
 | `npm run docker:ps` / `docker:down` | Show / stop Postgres and Redis              |
