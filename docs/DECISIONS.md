@@ -140,6 +140,26 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Decision:** User-typed search text is escaped (`%`, `_`, `\`) before use in a "contains" search. Prisma passes the text to SQL `LIKE` unchanged; without escaping, searching for `%` matched everything (found by an end-to-end test). Queries were already parameterized (no SQL injection); this fixes search correctness.
 
+## ADR-028 — Document sharing and comments: one access rule, "restricted" documents (2026-12-03)
+
+**Decision:** A document is either **open** (today's behaviour: every organization member reads it, everyone except Viewers edits and comments) or **restricted**. A restricted document can be seen only by its **author**, by **organization Owners and Admins**, and by **people it was shared with**. Each shared person gets one level: **View**, **Comment** or **Edit**. Comments are a flat thread on the whole document (no text anchors yet), plain text, up to 2000 characters, with edit, delete and "resolved".
+
+**One rule, written once.** `documentLevel()` in `packages/shared/src/document-access.ts` is a pure function that turns facts (role, is-author, restricted, share, archived project) into a level: none, view, comment or edit. The API and the collaboration server both call it with facts read from the database, so they cannot disagree. A level of "none" is always answered as **"not found"** (404 in the API, a refused connection live), so nobody can learn that a restricted document exists.
+
+**Ceilings that sharing can never break:**
+
+- A share never gives more than the person's organization role allows: **Viewers stay read only** whatever they are given (the API also refuses to grant a Viewer more than View).
+- A document in an **archived project** is read only for everybody, shares included.
+- Only the **author and organization Owners/Admins** can share, un-share or switch "restricted" on or off. Someone given Edit cannot pass access on, so sharing cannot be used to climb to more rights. Project managers are not let in automatically.
+- A share is only meaningful while the document is restricted. On an open document it is stored but has no effect (everyone already has access); the Share dialog says so.
+- People who are not active members of the organization cannot be given a share.
+
+**Where it is enforced:** the document list (restricted documents are left out of the page **and the total**), opening, renaming, deleting, versions, version content, comments, and the live editing connection. Removing a member (or a member leaving) deletes their shares, so a later re-invitation does not silently bring back old access.
+
+**Revocation.** Un-sharing, restricting a document or lowering someone's level takes effect for REST calls on the very next request. Live editing connections are re-checked by the collaboration server, which now does so every **10 seconds** (was 30) and closes any connection that lost access or whose level changed; the person's browser then asks the API and shows "no access". Limit: content already received by the browser before the check cannot be taken back.
+
+**Trade-offs:** a document is restricted for everyone at once (no per-folder or per-role sharing yet); no sharing with groups; no link sharing; comments are not anchored to text and have no replies; there is no notification when someone is mentioned or shared with (Phase 11).
+
 ## ADR-027 — Team communication: channel privacy, direct messages, live delivery (2026-12-03)
 
 **Decision:** Chat has three kinds of conversation: **public channel**, **private channel**, and **direct message** (exactly two people). Group conversations of more than two people are not built (a private channel does that job).
@@ -177,7 +197,7 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Versions:** an automatic version is saved with an edit at most every 10 minutes (never for an empty document); people can save named versions; at most 50 per document, automatic ones are removed first. **Restore** is done in the editor as an ordinary edit (clear, then insert the old content), after saving the current content as "Before restore". Because it is an ordinary edit, everyone sees it live, it needs write access like any edit, and no special server channel is needed.
 
-**Permissions today:** the organization role decides (everyone reads; everyone except Viewers edits; author or project manager deletes). Per-document sharing (`DocumentPermission`) and document comments are designed in `DATABASE_DESIGN.md` but not built.
+**Permissions:** the organization role decides by default (everyone reads; everyone except Viewers edits; author or project manager deletes). Per-document sharing, "restricted" documents and document comments were added later: see **ADR-028**, which also changes the access re-check below from every 30 seconds to every 10.
 
 **Known limits / later:** one collaboration server (more would need Hocuspocus' Redis extension so everyone editing a document reaches the same server); soft-deleted documents have no recovery screen yet; no per-connection edit throttling (only message size limits); the editor does not keep unsynced changes across a page reload.
 

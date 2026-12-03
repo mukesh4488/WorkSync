@@ -8,6 +8,7 @@ import {
   connectClient,
   cookieFor,
   makePrisma,
+  makeUser,
   readText,
   resetDatabase,
   SECRET,
@@ -332,6 +333,181 @@ describe('Collaboration server', () => {
       const a = open(w.editor.id);
       await a.ready;
       expect(await collab.revalidateConnections()).toBe(0);
+    });
+  });
+
+  describe('restricted documents and shares', () => {
+    const restrict = (restricted = true) =>
+      prisma.document.update({ where: { id: w.doc.id }, data: { restricted } });
+    const shareWith = (userId: string, level: 'VIEW' | 'COMMENT' | 'EDIT') =>
+      prisma.documentPermission.upsert({
+        where: { documentId_userId: { documentId: w.doc.id, userId } },
+        create: { documentId: w.doc.id, userId, level, grantedById: w.owner.id },
+        update: { level },
+      });
+
+    it('refuses members who were not given access, with the same answer as for a missing document', async () => {
+      await restrict();
+      const editor = open(w.editor.id);
+      const viewer = open(w.viewer.id);
+      const missing = open(w.editor.id, '00000000-0000-4000-8000-000000000000');
+      await expect(editor.ready).rejects.toThrow(/auth failed/);
+      await expect(viewer.ready).rejects.toThrow(/auth failed/);
+      await expect(missing.ready).rejects.toThrow(/auth failed/);
+      expect(editor.events.authFailed).toEqual(missing.events.authFailed);
+      expect(collab.server.hocuspocus.getConnectionsCount()).toBe(0);
+    });
+
+    it('lets the author and organization Owners/Admins in with edit rights', async () => {
+      await restrict();
+      const admin = await makeUser(prisma, 'Adam');
+      await prisma.organizationMember.create({
+        data: { organizationId: w.org.id, userId: admin.id, role: 'ADMIN' },
+      });
+      const byAdmin = open(admin.id);
+      const byOwner = open(w.owner.id); // the owner is also the author
+      await Promise.all([byAdmin.ready, byOwner.ready]);
+      expect(byAdmin.events.scope).toEqual(['read-write']);
+      expect(byOwner.events.scope).toEqual(['read-write']);
+    });
+
+    it('lets the author in even when they are an ordinary member', async () => {
+      const doc = await prisma.document.create({
+        data: {
+          organizationId: w.org.id,
+          workspaceId: w.workspace.id,
+          title: 'Mine',
+          createdById: w.editor.id,
+          restricted: true,
+        },
+      });
+      const mine = open(w.editor.id, doc.id);
+      await mine.ready;
+      expect(mine.events.scope).toEqual(['read-write']);
+      await expect(open(w.viewer.id, doc.id).ready).rejects.toThrow(/auth failed/);
+    });
+
+    it('gives shared people exactly their level: edit writes, comment and view only read', async () => {
+      await restrict();
+      await shareWith(w.editor.id, 'EDIT');
+      const writer = open(w.editor.id);
+      await writer.ready;
+      expect(writer.events.scope).toEqual(['read-write']);
+      typeText(writer.ydoc, 'Shared work');
+
+      const second = await makeUser(prisma, 'Cora');
+      await prisma.organizationMember.create({
+        data: { organizationId: w.org.id, userId: second.id, role: 'MEMBER' },
+      });
+      for (const level of ['COMMENT', 'VIEW'] as const) {
+        await shareWith(second.id, level);
+        const reader = open(second.id);
+        await reader.ready;
+        expect(reader.events.scope).toEqual(['readonly']);
+        await waitFor(() => readText(reader.ydoc).includes('Shared work'));
+        typeText(reader.ydoc, 'Vandalism');
+        await sleep(300);
+        expect(readText(writer.ydoc)).not.toContain('Vandalism');
+        reader.destroy();
+      }
+    });
+
+    it('never lets a Viewer write, even when shared with EDIT', async () => {
+      await restrict();
+      await shareWith(w.viewer.id, 'EDIT');
+      const viewer = open(w.viewer.id);
+      await viewer.ready;
+      expect(viewer.events.scope).toEqual(['readonly']);
+    });
+
+    it('does not let a share from another document open this one', async () => {
+      await restrict();
+      const other = await prisma.document.create({
+        data: {
+          organizationId: w.org.id,
+          workspaceId: w.workspace.id,
+          title: 'Other',
+          createdById: w.owner.id,
+          restricted: true,
+        },
+      });
+      await prisma.documentPermission.create({
+        data: { documentId: other.id, userId: w.editor.id, level: 'EDIT', grantedById: w.owner.id },
+      });
+      await expect(open(w.editor.id).ready).rejects.toThrow(/auth failed/);
+      await open(w.editor.id, other.id).ready;
+    });
+
+    it('disconnects someone when a document they are editing becomes restricted', async () => {
+      const a = open(w.editor.id);
+      const owner = open(w.owner.id);
+      await Promise.all([a.ready, owner.ready]);
+      await restrict();
+      expect(await collab.revalidateConnections()).toBe(1);
+      await waitFor(() => closedWith(a, 'Forbidden'));
+      expect(closedWith(owner, 'Forbidden')).toBe(false);
+      a.reconnect();
+      await sleep(400);
+      expect(a.events.authFailed.length).toBeGreaterThan(0);
+    });
+
+    it('disconnects someone when their share is removed', async () => {
+      await restrict();
+      await shareWith(w.editor.id, 'EDIT');
+      const a = open(w.editor.id);
+      await a.ready;
+      await prisma.documentPermission.deleteMany({ where: { userId: w.editor.id } });
+      expect(await collab.revalidateConnections()).toBe(1);
+      await waitFor(() => closedWith(a, 'Forbidden'));
+    });
+
+    it('closes the connection when the level is lowered, so they come back read only', async () => {
+      await restrict();
+      await shareWith(w.editor.id, 'EDIT');
+      const a = open(w.editor.id);
+      await a.ready;
+      await shareWith(w.editor.id, 'VIEW');
+      expect(await collab.revalidateConnections()).toBe(1);
+      await waitFor(() => closedWith(a, 'Forbidden'));
+      a.reconnect();
+      await waitFor(() => a.events.scope.includes('readonly'));
+    });
+
+    it('leaves everybody else alone when one share changes', async () => {
+      await restrict();
+      await shareWith(w.editor.id, 'EDIT');
+      const a = open(w.editor.id);
+      const owner = open(w.owner.id);
+      await Promise.all([a.ready, owner.ready]);
+      await prisma.documentPermission.deleteMany({ where: { userId: w.viewer.id } });
+      expect(await collab.revalidateConnections()).toBe(0);
+    });
+
+    it('opens again for everyone when it stops being restricted', async () => {
+      await restrict();
+      await expect(open(w.editor.id).ready).rejects.toThrow(/auth failed/);
+      await restrict(false);
+      await open(w.editor.id).ready;
+    });
+
+    it('stops access when a member with a share is removed from the organization', async () => {
+      await restrict();
+      await shareWith(w.editor.id, 'EDIT');
+      const a = open(w.editor.id);
+      await a.ready;
+      await prisma.organizationMember.deleteMany({ where: { userId: w.editor.id } });
+      expect(await collab.revalidateConnections()).toBe(1);
+      await waitFor(() => closedWith(a, 'Forbidden'));
+    });
+
+    it('re-checks on its own schedule, without anyone calling it', async () => {
+      const fast = await startServer(prisma, { revalidateEveryMs: 100 });
+      const c = connectClient(fast.url, w.doc.id, { cookie: cookieFor(w.editor.id) });
+      clients.push(c);
+      await c.ready;
+      await restrict();
+      await waitFor(() => closedWith(c, 'Forbidden'), 3000);
+      await fast.collab.stop();
     });
   });
 

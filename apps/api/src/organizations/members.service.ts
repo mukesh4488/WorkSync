@@ -102,6 +102,10 @@ export class MembersService {
     }
     await this.prisma.organizationMember.delete({ where: { id: target.id } });
     // Out of every channel and conversation of this organization, in the database and live.
+    // Shares of restricted documents end with membership, so a later re-invitation does not bring them back.
+    await this.prisma.documentPermission.deleteMany({
+      where: { userId: targetUserId, document: { organizationId: ctx.organizationId } },
+    });
     const left = await this.channels.removeUserFromOrganization(ctx.organizationId, targetUserId);
     await this.realtime.evictUser(ctx.organizationId, targetUserId); // stop live updates at once
     await this.chatEvents.leftOrganization(ctx.organizationId, targetUserId, left);

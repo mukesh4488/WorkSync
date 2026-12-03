@@ -146,16 +146,27 @@ All under `/api/v1/organizations/:orgId`. Non-members get 404; every id is looke
 | `GET /tasks/:id/attachments/:attachmentId/download`                               | any member (also in archived projects)         |
 | `DELETE /tasks/:id/attachments/:attachmentId`                                     | `content:write` + uploader or `project:manage` |
 
-### 9d. Document API (implemented in Phase 6)
+### 9d. Document API (Phase 6, sharing and comments added after Phase 7)
 
 All under `/api/v1/organizations/:orgId/documents`. Non-members get 404; ids are looked up together with the organization. The CONTENT is edited through the collaboration server, not this API.
 
-| Method and path                                       | Perm / rule                                  |
-| ----------------------------------------------------- | -------------------------------------------- |
-| `GET /documents` (`workspaceId`, `projectId`, `q`)    | any member                                   |
-| `GET /documents/:id`, `…/versions`, `…/versions/:vid` | any member                                   |
-| `POST /documents`, `PATCH /documents/:id`             | `content:write`; 409 in an archived project  |
-| `DELETE /documents/:id` (soft delete)                 | `content:write` + author or `project:manage` |
+| Method and path                                       | Perm / rule                                                                                    |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET /documents` (`workspaceId`, `projectId`, `q`)    | any member; restricted documents the caller cannot open are left out of the page and the total |
+| `GET /documents/:id`, `…/versions`, `…/versions/:vid` | anyone who can open the document; otherwise 404                                                |
+| `POST /documents`                                     | `content:write`; 409 in an archived project                                                    |
+| `PATCH /documents/:id` (rename)                       | `content:write` + document level EDIT; 409 in an archived project                              |
+| `DELETE /documents/:id` (soft delete)                 | EDIT level + (author or `project:manage`)                                                      |
+| `PUT /documents/:id/restricted`                       | author or org Owner/Admin; 409 in an archived project                                          |
+| `GET /documents/:id/grants`                           | author or org Owner/Admin                                                                      |
+| `PUT /documents/:id/grants` (`userId`, `level`)       | author or org Owner/Admin; never above the person's role; 100 people at most                   |
+| `DELETE /documents/:id/grants/:userId`                | author or org Owner/Admin                                                                      |
+| `GET /documents/:id/comments`                         | anyone who can open the document                                                               |
+| `POST /documents/:id/comments`                        | level COMMENT or EDIT; 30 per minute; 409 in an archived project                               |
+| `PATCH /documents/:id/comments/:cid`                  | edit the text: its author; resolve/reopen: anyone who may comment                              |
+| `DELETE /documents/:id/comments/:cid`                 | its author, or the author of the document, or an org Owner/Admin                               |
+
+A document the caller may not open answers **404 on every one of these routes**, identical to a missing id (Viewers still get the usual 403 on write routes, because the role check runs first). The rule is ADR-028; the same function decides live editing access in the collaboration server.
 
 ### 9e. Chat API (Phase 7, built)
 

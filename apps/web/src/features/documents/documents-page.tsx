@@ -1,5 +1,5 @@
 import { Permission } from '@worksync/shared';
-import { FileText, Loader2, Plus, Search } from 'lucide-react';
+import { FileText, Loader2, Lock, Plus, Search } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -210,6 +210,11 @@ export function DocumentsPage() {
                   </p>
                 </div>
                 {doc.project && <Badge variant="secondary">{doc.project.key}</Badge>}
+                {doc.restricted && (
+                  <Badge variant="outline">
+                    <Lock aria-hidden /> Restricted
+                  </Badge>
+                )}
                 {doc.readOnly && <Badge variant="outline">Archived</Badge>}
               </Link>
             </li>

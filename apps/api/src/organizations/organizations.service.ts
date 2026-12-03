@@ -226,6 +226,9 @@ export class OrganizationsService {
     await this.prisma.organizationMember.delete({
       where: { organizationId_userId: { organizationId: ctx.organizationId, userId: ctx.userId } },
     });
+    await this.prisma.documentPermission.deleteMany({
+      where: { userId: ctx.userId, document: { organizationId: ctx.organizationId } },
+    });
     const left = await this.channels.removeUserFromOrganization(ctx.organizationId, ctx.userId);
     await this.realtime.evictUser(ctx.organizationId, ctx.userId);
     await this.chatEvents.leftOrganization(ctx.organizationId, ctx.userId, left);

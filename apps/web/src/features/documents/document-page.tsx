@@ -1,5 +1,5 @@
 import { Permission, roleHasPermission } from '@worksync/shared';
-import { ArrowLeft, Loader2, Trash2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Lock, MessageSquare, Share2, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -15,7 +15,10 @@ import { ApiError } from '@/lib/api';
 import { syncDraft } from '@/lib/draft-sync';
 import { toastError } from '@/lib/toast-error';
 import type { SessionState } from './collab-session';
+import { CommentsPanel } from './comments-panel';
 import { DocumentEditor } from './document-editor';
+import { ShareDialog } from './share-dialog';
+import { levelNotice } from './sharing-logic';
 import { useCollabSession } from './use-collab-session';
 import { useDocument, useDocumentMutations } from './use-documents';
 import { VersionHistory } from './version-history';
@@ -52,6 +55,8 @@ function Loaded({ documentId }: { documentId: string }) {
   const { data: doc } = useDocument(org.id, documentId);
   const { rename, remove } = useDocumentMutations(org.id);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [showComments, setShowComments] = useState(false);
   const [title, setTitle] = useState(doc?.title ?? '');
   const [seenTitle, setSeenTitle] = useState(doc?.title ?? '');
   if (doc && seenTitle !== doc.title) {
@@ -60,7 +65,9 @@ function Loaded({ documentId }: { documentId: string }) {
   }
   if (!doc) return null;
 
-  const canWrite = can(Permission.CONTENT_WRITE) && !doc.readOnly;
+  // myLevel comes from the server (organization role + sharing); buttons here are a convenience only.
+  const canWrite = can(Permission.CONTENT_WRITE) && !doc.readOnly && doc.myLevel === 'EDIT';
+  const notice = levelNotice(doc.myLevel, doc.readOnly);
   const editable =
     canWrite && !state.readOnly && state.status !== 'denied' && state.problem === 'none';
   const canDelete =
@@ -93,6 +100,11 @@ function Loaded({ documentId }: { documentId: string }) {
           />
           <p className="text-muted-foreground mt-1 flex flex-wrap items-center gap-2 text-sm">
             {doc.project && <Badge variant="secondary">{doc.project.key}</Badge>}
+            {doc.restricted && (
+              <Badge variant="outline">
+                <Lock aria-hidden /> Restricted
+              </Badge>
+            )}
             <span>by {doc.createdBy.name}</span>
             <span aria-hidden>·</span>
             <span role="status">{saveStatusText(state, editable)}</span>
@@ -107,6 +119,21 @@ function Loaded({ documentId }: { documentId: string }) {
               taskId: null,
             }))}
           />
+          <Button
+            variant={showComments ? 'secondary' : 'outline'}
+            size="sm"
+            aria-pressed={showComments}
+            onClick={() => setShowComments((v) => !v)}
+          >
+            <MessageSquare aria-hidden />
+            Comments
+          </Button>
+          {doc.canShare && (
+            <Button variant="outline" size="sm" onClick={() => setSharing(true)}>
+              <Share2 aria-hidden />
+              Share
+            </Button>
+          )}
           <VersionHistory
             orgId={org.id}
             documentId={doc.id}
@@ -134,6 +161,11 @@ function Loaded({ documentId }: { documentId: string }) {
           This document belongs to an archived project and is read-only.
         </p>
       )}
+      {notice && (
+        <p role="status" className="bg-muted mb-3 rounded-lg border px-4 py-2 text-sm">
+          {notice}
+        </p>
+      )}
       {state.problem === 'too_large' && (
         <p
           role="alert"
@@ -145,11 +177,21 @@ function Loaded({ documentId }: { documentId: string }) {
       )}
       {state.status === 'denied' ? (
         <NotFound basePath={basePath} />
-      ) : session ? (
-        <DocumentEditor session={session} editable={editable} user={{ id: me.id, name: me.name }} />
       ) : (
-        <Skeleton className="h-96 w-full" />
+        <div className={showComments ? 'grid gap-4 lg:grid-cols-[1fr_20rem]' : undefined}>
+          {session ? (
+            <DocumentEditor
+              session={session}
+              editable={editable}
+              user={{ id: me.id, name: me.name }}
+            />
+          ) : (
+            <Skeleton className="h-96 w-full" />
+          )}
+          {showComments && <CommentsPanel doc={doc} />}
+        </div>
       )}
+      {doc.canShare && <ShareDialog doc={doc} open={sharing} onOpenChange={setSharing} />}
 
       <ConfirmDialog
         open={confirmDelete}

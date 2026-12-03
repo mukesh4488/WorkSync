@@ -176,7 +176,7 @@ export function createCollaborationServer(options: CollaborationOptions): Collab
     return closed;
   }
 
-  const every = options.revalidateEveryMs ?? 30_000;
+  const every = options.revalidateEveryMs ?? 10_000;
   const timer =
     every > 0
       ? setInterval(() => {

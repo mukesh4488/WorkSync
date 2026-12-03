@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@worksync/database';
-import { Permission, roleHasPermission } from '@worksync/shared';
+import { canEditDocument, canViewDocument, documentLevel } from '@worksync/shared';
 import jwt from 'jsonwebtoken';
 
 export interface DocumentAccess {
@@ -7,7 +7,7 @@ export interface DocumentAccess {
   organizationId: string;
   userId: string;
   userName: string;
-  /** True for Viewers and for documents inside an archived project: they can look, not change. */
+  /** True unless the person may edit: Viewers, people given only View/Comment, archived projects. */
   readOnly: boolean;
 }
 
@@ -33,7 +33,14 @@ export async function resolveAccess(
 ): Promise<DocumentAccess | null> {
   const document = await prisma.document.findFirst({
     where: { id: documentId, deletedAt: null },
-    select: { id: true, organizationId: true, project: { select: { archivedAt: true } } },
+    select: {
+      id: true,
+      organizationId: true,
+      createdById: true,
+      restricted: true,
+      project: { select: { archivedAt: true } },
+      permissions: { where: { userId }, select: { level: true } },
+    },
   });
   if (!document) return null;
 
@@ -42,15 +49,22 @@ export async function resolveAccess(
     select: { role: true, user: { select: { name: true, isActive: true } } },
   });
   if (!membership || !membership.user.isActive) return null;
-  if (!roleHasPermission(membership.role, Permission.CONTENT_READ)) return null;
 
-  const canWrite =
-    roleHasPermission(membership.role, Permission.CONTENT_WRITE) && !document.project?.archivedAt;
+  // The same rule the API uses (packages/shared). "None" is answered exactly like "missing".
+  const level = documentLevel({
+    role: membership.role,
+    isAuthor: document.createdById === userId,
+    restricted: document.restricted,
+    grant: document.permissions[0]?.level ?? null,
+    archived: document.project?.archivedAt != null,
+  });
+  if (!canViewDocument(level)) return null;
+
   return {
     documentId: document.id,
     organizationId: document.organizationId,
     userId,
     userName: membership.user.name,
-    readOnly: !canWrite,
+    readOnly: !canEditDocument(level),
   };
 }

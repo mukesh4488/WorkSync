@@ -6,7 +6,7 @@ Rule: a feature moves to **Completed** only after it has been tested.
 
 ## Current phase
 
-**Phase 7 — team communication (channels, direct messages, threads): complete and committed locally (not pushed).** Phase 6 (real-time collaboration) is committed; its per-document permissions and document comments are deliberately deferred until after Phase 7.
+**Phase 7 — team communication: complete. Phase 6 gap closure (per-document sharing, restricted documents, document comments): complete.** Both are committed locally and not pushed. Next: Phase 8 (sprints).
 
 _Phase numbers follow `PROJECT_ROADMAP.md` (the authority): 7 Team communication · 8 Sprints and resources · 9 GitHub · 10 Workflow automation · 11 Notifications. Earlier notes that called "comments, mentions and notifications" Phase 7, or put chat in Phase 8, were wrong and have been corrected._
 
@@ -53,7 +53,7 @@ _Frontend:_ the board, list, calendar, task panel, activity and dashboard update
 
 _Database:_ migration `add_documents` (additive): `documents` and `document_versions`.
 
-_Collaboration server (`apps/collaboration`, port 4001):_ Hocuspocus (Yjs) server. Signs people in with the same login cookie; access is decided from the database (organization member with read rights; Viewers and documents of archived projects are read-only; deleted documents and other organizations are refused with the same answer as "not found"); connections from other websites are refused; cursor names are set by the server so nobody can pose as someone else; access is re-checked every 30 seconds and removed or deactivated people are disconnected; saves to PostgreSQL shortly after each edit and when the last person leaves; automatic versions (at most every 10 minutes, only when there is content) and named versions (rate limited); at most 50 versions per document; documents over 5 MB are refused and people disconnected, keeping the last good copy.
+_Collaboration server (`apps/collaboration`, port 4001):_ Hocuspocus (Yjs) server. Signs people in with the same login cookie; access is decided from the database (organization member with read rights; Viewers and documents of archived projects are read-only; deleted documents and other organizations are refused with the same answer as "not found"); connections from other websites are refused; cursor names are set by the server so nobody can pose as someone else; access is re-checked regularly (every 10 seconds since ADR-028) and removed or deactivated people are disconnected; saves to PostgreSQL shortly after each edit and when the last person leaves; automatic versions (at most every 10 minutes, only when there is content) and named versions (rate limited); at most 50 versions per document; documents over 5 MB are refused and people disconnected, keeping the last good copy.
 
 _API:_ document list (search, workspace/project filters, pagination), open, create, rename, delete (soft; author or project manager), version list and version content. Same tenant isolation and permission rules as the rest of the API; documents of an archived project are read-only.
 
@@ -73,13 +73,29 @@ _Not run here:_ the 19 e2e tests that need a MinIO storage server (all of `attac
 
 _Known limits:_ one API server (rooms and online status are in memory); no message search; no unread badge on the sidebar Messages item; mentions are stored but notify nobody (Phase 11); a browser joins the live rooms of at most 150 of its own conversations; private-channel content is not recoverable by admins (deliberate).
 
+**Phase 6 gap closure — document sharing, restricted documents, document comments** (ADR-028)
+
+_Database:_ migration `add_document_sharing` (additive; nothing dropped or rewritten): `documents.restricted` (default false, so every existing document stays open), `document_permissions` (person + level View/Comment/Edit), `document_comments` (with a database rule against blank or oversized text).
+
+_Access rule:_ one pure function (`documentLevel` in `packages/shared`) used by both the API and the collaboration server. Open documents behave as before. A restricted document can be opened only by its author, organization Owners/Admins and the people it was shared with; everyone else gets "not found" everywhere (list and total, record, versions, comments, share routes, live connection). Shares never exceed the person's role (Viewers stay read only), archived projects stay read only, and only the author and Owners/Admins can share, so sharing cannot be used to climb to more rights. Leaving or being removed from the organization deletes the person's shares.
+
+_API:_ restrict/unrestrict, list/give/change/remove shares (audited), comments (list, add with a 30 per minute limit, edit own, resolve/reopen, delete own or as document author/admin).
+
+_Collaboration server:_ same rule; View/Comment people get a read-only connection; connections are re-checked every 10 seconds (was 30) and closed when access is lost or the level changes.
+
+_Frontend:_ Share dialog (restricted switch, people with access, add/change/remove, role-limited levels), Comments panel (plain text, resolve/reopen, edit, delete, show resolved), "Restricted" badge in the list and the document, notices for comment-only and view-only access, editing disabled unless the server says EDIT.
+
+_Tests added:_ API unit 23 (access rule, every role and share combination), API e2e 38 (isolation, 404-identical answers, escalation attempts, Viewer ceiling, archived projects, comment cross-document probes, membership removal), collaboration 13 (live refusal, levels, revocation, schedule), web 13. Mutation checks, each caught by tests: invisible documents let through, list showing restricted documents, ignoring the role ceiling, comment lookup ignoring the document, anyone able to share, shares surviving member removal, live server ignoring "restricted", live server ignoring read-only levels. Full results: API unit 134, API e2e 371 pass (19 need MinIO, below), collaboration 39, web 139; typecheck, lint, format, build clean.
+
+_Limits:_ a document is restricted for everyone at once (no groups, folders or link sharing); comments are on the whole document (no text anchors, no replies); no notification when shared with or mentioned (Phase 11); after access is removed, the live connection closes within 10 seconds, and content already in the person's browser cannot be taken back; share lists and comments are not pushed live (they refresh on the next change or reload).
+
 ## In progress
 
 Nothing. Phase 7 is finished; the next task is below.
 
-## Deferred (Phase 6 gaps, to be done after Phase 7)
+## Deferred
 
-- **Per-document sharing** (`DocumentPermission`), **comments on documents**, a trash/recovery screen for deleted documents, image and file embedding in documents, searching inside document text — not built yet. Today everyone in the organization can read every document and everyone except Viewers can edit it.
+- **Not built:** a trash/recovery screen for deleted documents, image and file embedding in documents, searching inside document text, comments anchored to text ranges or with replies, sharing with groups or by link.
 - **Mentions and notifications** for comments, assignments and chat — notifications are Phase 11. Phase 7 stores chat mentions but sends no notifications.
 - **Chat items outside the Phase 7 scope:** file attachments in messages, group conversations (more than two people in a direct message), searching message text, emoji reactions. No phase is assigned to them yet.
 
@@ -135,4 +151,4 @@ Nothing. Phase 7 is finished; the next task is below.
 
 ## Next development task
 
-The Phase 6 gaps (per-document permissions, document comments), then **Phase 8 — sprints and resources** per the roadmap.
+**Phase 8 — sprints and resources** per the roadmap (the Phase 6 gaps are done).

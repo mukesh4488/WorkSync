@@ -80,8 +80,11 @@ model User {
   taskHistory         TaskHistory[]
   activities          Activity[]
 
-  createdDocuments Document[]        @relation("DocumentCreator")
-  savedVersions    DocumentVersion[] @relation("VersionAuthor")
+  createdDocuments    Document[]           @relation("DocumentCreator")
+  savedVersions       DocumentVersion[]    @relation("VersionAuthor")
+  documentGrants      DocumentPermission[] @relation("GrantedTo")
+  documentGrantsGiven DocumentPermission[] @relation("GrantedBy")
+  documentComments    DocumentComment[]
 
   // Team communication (Phase 7)
   createdChannels    Channel[]        @relation("ChannelCreator")
@@ -442,14 +445,17 @@ model Document {
   yjsState       Bytes? // current content (Yjs update); empty until first edit
   createdById    String    @db.Uuid
   deletedAt      DateTime? @db.Timestamptz(3) // soft delete: hidden everywhere, kept for recovery
+  restricted     Boolean   @default(false) // true: only the author, people it is shared with, and org Owners/Admins can see it
   createdAt      DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
 
-  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  workspace    Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  project      Project?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  createdBy    User              @relation("DocumentCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project      Project?             @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdBy    User                 @relation("DocumentCreator", fields: [createdById], references: [id], onDelete: Restrict)
   versions     DocumentVersion[]
+  permissions  DocumentPermission[]
+  comments     DocumentComment[]
 
   @@index([organizationId, workspaceId, deletedAt])
   @@index([projectId])
@@ -470,6 +476,48 @@ model DocumentVersion {
 
   @@index([documentId, createdAt])
   @@map("document_versions")
+}
+
+enum DocumentAccessLevel {
+  VIEW // read only
+  COMMENT // read and comment
+  EDIT // read, comment and edit the content
+}
+
+/// Gives one person access to a document. Only meaningful while the document is `restricted`;
+/// it can never give more than the person's organization role allows (checked in code, ADR-028).
+model DocumentPermission {
+  documentId  String              @db.Uuid
+  userId      String              @db.Uuid
+  level       DocumentAccessLevel
+  grantedById String              @db.Uuid
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime            @updatedAt @db.Timestamptz(3)
+
+  document  Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user      User     @relation("GrantedTo", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User     @relation("GrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+
+  @@id([documentId, userId])
+  @@index([userId])
+  @@map("document_permissions")
+}
+
+/// A comment on a whole document (no text anchor yet). Plain text.
+model DocumentComment {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  documentId String    @db.Uuid
+  authorId   String    @db.Uuid
+  body       String
+  editedAt   DateTime? @db.Timestamptz(3)
+  resolvedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  author   User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([documentId, createdAt])
+  @@map("document_comments")
 }
 
 // ------------------------------------------------------------------------------------------------
