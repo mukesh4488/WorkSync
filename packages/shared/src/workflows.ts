@@ -1,0 +1,375 @@
+import { z } from 'zod';
+import { TASK_PRIORITIES, TASK_STATUSES } from './tasks';
+
+// ================================================================================================
+// Workflow automation (Phase 10, ADR-031).
+//
+// A workflow is "WHEN a trigger happens, IF all conditions hold, THEN run the actions in order".
+// Everything a workflow can do is on a CLOSED list below. There is no code, no address to call,
+// no message to send, and every object has a strict shape (unknown keys are rejected), so a
+// stored definition can never carry more than the list allows. The definition is stored as JSON
+// and checked against the schema of its `schemaVersion` when it is saved AND again before it runs.
+// ================================================================================================
+
+// ----------------------------------------------------------------- Limits
+
+export const WORKFLOW_SCHEMA_VERSION = 1;
+export const WORKFLOW_NAME_MIN = 2;
+export const WORKFLOW_NAME_MAX = 100;
+export const WORKFLOW_DESCRIPTION_MAX = 500;
+export const WORKFLOW_MAX_CONDITIONS = 10;
+export const WORKFLOW_MAX_ACTIONS = 10;
+/** Most automatic comments one workflow may add per run (stops comment floods). */
+export const WORKFLOW_MAX_COMMENT_ACTIONS = 3;
+export const WORKFLOW_COMMENT_MAX = 2000;
+/** A workflow caused by another workflow's change can go this many levels deep, no further. */
+export const WORKFLOW_MAX_CHAIN_DEPTH = 3;
+
+// ------------------------------------------------------------ Closed lists
+
+export const WORKFLOW_TRIGGER_TYPES = [
+  'task.created',
+  'task.status_changed',
+  'task.assigned',
+  'github.pull_request.merged',
+] as const;
+export type WorkflowTriggerType = (typeof WORKFLOW_TRIGGER_TYPES)[number];
+
+export const WORKFLOW_CONDITION_TYPES = [
+  'task.status_in',
+  'task.priority_in',
+  'task.has_label',
+  'task.is_unassigned',
+] as const;
+export type WorkflowConditionType = (typeof WORKFLOW_CONDITION_TYPES)[number];
+
+export const WORKFLOW_ACTION_TYPES = [
+  'task.set_status',
+  'task.set_priority',
+  'task.assign',
+  'task.add_label',
+  'task.add_comment',
+] as const;
+export type WorkflowActionType = (typeof WORKFLOW_ACTION_TYPES)[number];
+
+export const WORKFLOW_EXECUTION_STATUSES = [
+  'QUEUED',
+  'RUNNING',
+  'SUCCEEDED',
+  'FAILED',
+  'SKIPPED',
+] as const;
+export type WorkflowExecutionStatus = (typeof WORKFLOW_EXECUTION_STATUSES)[number];
+export const WORKFLOW_STEP_STATUSES = ['SUCCEEDED', 'FAILED', 'SKIPPED'] as const;
+export type WorkflowStepStatus = (typeof WORKFLOW_STEP_STATUSES)[number];
+
+// ------------------------------------------------------------- Version 1
+
+const status = z.enum(TASK_STATUSES);
+const priority = z.enum(TASK_PRIORITIES);
+const uniqueList = <T extends z.ZodType>(item: T, max: number) =>
+  z
+    .array(item)
+    .min(1)
+    .max(max)
+    .refine((list) => new Set(list).size === list.length, 'Each value can be listed once');
+
+/** What starts a workflow. Optional fields narrow it down; leaving them out means "any". */
+export const workflowTriggerSchemaV1 = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('task.created') }).strict(),
+  z
+    .object({
+      type: z.literal('task.status_changed'),
+      from: status.optional(),
+      to: status.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('task.assigned'),
+      /** Only when this person is the one assigned. */
+      userId: z.uuid().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('github.pull_request.merged'),
+      /** Only for this attached repository (a WorkSync repository id, not GitHub's). */
+      repositoryId: z.uuid().optional(),
+    })
+    .strict(),
+]);
+
+/** Checks on the task the event is about. All conditions must hold (they are combined with AND). */
+export const workflowConditionSchemaV1 = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('task.status_in'),
+      statuses: uniqueList(status, TASK_STATUSES.length),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('task.priority_in'),
+      priorities: uniqueList(priority, TASK_PRIORITIES.length),
+    })
+    .strict(),
+  z.object({ type: z.literal('task.has_label'), labelId: z.uuid() }).strict(),
+  z.object({ type: z.literal('task.is_unassigned') }).strict(),
+]);
+
+/**
+ * What a workflow may do, and only this. Every action works on the task of the event, inside the
+ * workflow's own scope. The ids here are checked against that scope when the workflow is saved
+ * and again every time it runs (a person or label that has since left the scope makes the step
+ * fail instead of acting).
+ */
+export const workflowActionSchemaV1 = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('task.set_status'), status }).strict(),
+  z.object({ type: z.literal('task.set_priority'), priority }).strict(),
+  z.object({ type: z.literal('task.assign'), userId: z.uuid() }).strict(),
+  z.object({ type: z.literal('task.add_label'), labelId: z.uuid() }).strict(),
+  z
+    .object({
+      type: z.literal('task.add_comment'),
+      /** Plain text only. Posted as an automatic comment, never as a person. */
+      text: z
+        .string()
+        .trim()
+        .min(1, 'The comment cannot be empty')
+        .max(WORKFLOW_COMMENT_MAX)
+        .refine((t) => !t.includes('\u0000'), 'Invalid character'),
+    })
+    .strict(),
+]);
+
+export type WorkflowTrigger = z.infer<typeof workflowTriggerSchemaV1>;
+export type WorkflowCondition = z.infer<typeof workflowConditionSchemaV1>;
+export type WorkflowAction = z.infer<typeof workflowActionSchemaV1>;
+
+/** Rules that look at the whole definition rather than one part. */
+function checkDefinition(
+  def: { conditions: WorkflowCondition[]; actions: WorkflowAction[] },
+  ctx: z.RefinementCtx,
+): void {
+  const seen = new Set<string>();
+  const count = (type: WorkflowActionType) => def.actions.filter((a) => a.type === type).length;
+  def.actions.forEach((action, index) => {
+    const key = JSON.stringify(action);
+    if (seen.has(key)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['actions', index],
+        message: 'This action is listed twice',
+      });
+    }
+    seen.add(key);
+  });
+  // Two different targets for the same field would simply overwrite each other.
+  for (const type of ['task.set_status', 'task.set_priority'] as const) {
+    if (count(type) > 1) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['actions'],
+        message: `Use "${type}" at most once, the later one would silently overwrite the earlier`,
+      });
+    }
+  }
+  if (count('task.add_comment') > WORKFLOW_MAX_COMMENT_ACTIONS) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['actions'],
+      message: `At most ${WORKFLOW_MAX_COMMENT_ACTIONS} comments per workflow`,
+    });
+  }
+  const conditionTypes = def.conditions.map((c) => c.type);
+  if (
+    new Set(conditionTypes.filter((t) => t !== 'task.has_label')).size !==
+    conditionTypes.filter((t) => t !== 'task.has_label').length
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['conditions'],
+      message: 'Each kind of condition can be used once (except "has label")',
+    });
+  }
+}
+
+/** The whole behaviour of a workflow, version 1. */
+export const workflowDefinitionSchemaV1 = z
+  .object({
+    trigger: workflowTriggerSchemaV1,
+    conditions: z.array(workflowConditionSchemaV1).max(WORKFLOW_MAX_CONDITIONS),
+    actions: z
+      .array(workflowActionSchemaV1)
+      .min(1, 'Add at least one action')
+      .max(WORKFLOW_MAX_ACTIONS),
+  })
+  .strict()
+  .superRefine(checkDefinition);
+export type WorkflowDefinition = z.infer<typeof workflowDefinitionSchemaV1>;
+
+/** One schema per version. A new version adds an entry; old stored workflows keep validating. */
+export const WORKFLOW_DEFINITION_SCHEMAS = {
+  1: workflowDefinitionSchemaV1,
+} as const;
+
+export type ParsedDefinition =
+  { ok: true; definition: WorkflowDefinition } | { ok: false; error: string };
+
+/**
+ * Reads a stored definition. Used before a workflow runs, so a row edited by hand, written by an
+ * older version or damaged is refused instead of being trusted. Unknown versions are refused.
+ */
+export function parseWorkflowDefinition(schemaVersion: number, raw: unknown): ParsedDefinition {
+  const schema = (WORKFLOW_DEFINITION_SCHEMAS as Record<number, z.ZodType<WorkflowDefinition>>)[
+    schemaVersion
+  ];
+  if (!schema) return { ok: false, error: `Unsupported workflow version ${schemaVersion}` };
+  const parsed = schema.safeParse(raw);
+  return parsed.success
+    ? { ok: true, definition: parsed.data }
+    : { ok: false, error: parsed.error.issues.map((i) => i.message).join('; ') };
+}
+
+// --------------------------------------------------------------- Requests
+
+const nameSchema = z.string().trim().min(WORKFLOW_NAME_MIN).max(WORKFLOW_NAME_MAX);
+const descriptionSchema = z.string().trim().max(WORKFLOW_DESCRIPTION_MAX);
+
+/**
+ * Create. `projectId` omitted/null = a workspace-level workflow (it covers the eligible projects
+ * of the workspace); set = it covers only that project. New workflows are switched off unless
+ * `enabled` is sent. The scope cannot be changed later.
+ */
+export const createWorkflowSchema = z
+  .object({
+    name: nameSchema,
+    description: descriptionSchema.nullish(),
+    workspaceId: z.uuid(),
+    projectId: z.uuid().nullish(),
+    enabled: z.boolean().default(false),
+    trigger: workflowTriggerSchemaV1,
+    conditions: z.array(workflowConditionSchemaV1).max(WORKFLOW_MAX_CONDITIONS).default([]),
+    actions: z
+      .array(workflowActionSchemaV1)
+      .min(1, 'Add at least one action')
+      .max(WORKFLOW_MAX_ACTIONS),
+  })
+  .strict()
+  .superRefine(checkDefinition);
+export type CreateWorkflowInput = z.infer<typeof createWorkflowSchema>;
+
+/** Update. Only these fields; the scope (workspace/project) is deliberately not accepted. */
+export const updateWorkflowSchema = z
+  .object({
+    name: nameSchema.optional(),
+    description: descriptionSchema.nullable().optional(),
+    enabled: z.boolean().optional(),
+    trigger: workflowTriggerSchemaV1.optional(),
+    conditions: z.array(workflowConditionSchemaV1).max(WORKFLOW_MAX_CONDITIONS).optional(),
+    actions: z.array(workflowActionSchemaV1).min(1).max(WORKFLOW_MAX_ACTIONS).optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
+export type UpdateWorkflowInput = z.infer<typeof updateWorkflowSchema>;
+
+export const listWorkflowsQuerySchema = z.object({
+  workspaceId: z.uuid().optional(),
+  projectId: z.uuid().optional(),
+  enabled: z.enum(['true', 'false']).optional(),
+});
+export type ListWorkflowsQuery = z.infer<typeof listWorkflowsQuerySchema>;
+
+// ------------------------------------------------------------- Pure rules
+
+export interface WorkflowScope {
+  workspaceId: string;
+  /** Null = the whole workspace. */
+  projectId: string | null;
+}
+
+/**
+ * Does a workflow cover a project? A project-level workflow covers exactly its project; a
+ * workspace-level one covers every project of its workspace, and nothing outside it. (The
+ * organization is checked separately, by every query.)
+ */
+export function workflowCoversProject(
+  scope: WorkflowScope,
+  project: { id: string; workspaceId: string },
+): boolean {
+  if (project.workspaceId !== scope.workspaceId) return false;
+  return scope.projectId === null || scope.projectId === project.id;
+}
+
+export interface ChainInfo {
+  depth: number;
+  ancestorWorkflowIds: readonly string[];
+}
+
+export type ChainVerdict = { ok: true } | { ok: false; reason: 'too_deep' | 'repeats' };
+
+/**
+ * May `workflowId` run when it was caused by a chain of other workflows? Never more than
+ * WORKFLOW_MAX_CHAIN_DEPTH levels, and never a workflow that is already in its own chain.
+ * `chain` describes the run that CAUSED this one (depth 0 and no ancestors = caused by a person
+ * or an outside event).
+ */
+export function canChainWorkflow(chain: ChainInfo, workflowId: string): ChainVerdict {
+  if (chain.ancestorWorkflowIds.includes(workflowId)) return { ok: false, reason: 'repeats' };
+  if (chain.depth + 1 > WORKFLOW_MAX_CHAIN_DEPTH) return { ok: false, reason: 'too_deep' };
+  return { ok: true };
+}
+
+/** The key an action uses to make itself safe to repeat: one per run and step. */
+export const workflowStepKey = (executionId: string, stepIndex: number) =>
+  `${executionId}:${stepIndex}`;
+
+// --------------------------------------------------------------- Responses
+
+export interface WorkflowDto {
+  id: string;
+  name: string;
+  description: string | null;
+  workspaceId: string;
+  /** Null = workspace-level. */
+  projectId: string | null;
+  enabled: boolean;
+  schemaVersion: number;
+  version: number;
+  trigger: WorkflowTrigger;
+  conditions: WorkflowCondition[];
+  actions: WorkflowAction[];
+  createdById: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkflowExecutionDto {
+  id: string;
+  workflowId: string;
+  workflowName: string;
+  workflowVersion: number;
+  eventType: string;
+  status: WorkflowExecutionStatus;
+  attempts: number;
+  nextStep: number;
+  depth: number;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface WorkflowExecutionLogDto {
+  id: string;
+  stepIndex: number;
+  attempt: number;
+  actionType: WorkflowActionType;
+  status: WorkflowStepStatus;
+  targetType: string | null;
+  targetId: string | null;
+  outcome: Record<string, unknown> | null;
+  error: string | null;
+  createdAt: string;
+}

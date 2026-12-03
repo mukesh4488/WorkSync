@@ -93,6 +93,8 @@ model User {
 
   githubIntegrationsConnected GitHubIntegration[] @relation("GitHubConnector")
   githubOAuthStates           GitHubOAuthState[]
+  workflowsCreated            Workflow[]          @relation("WorkflowCreator")
+  workflowsUpdated            Workflow[]          @relation("WorkflowUpdater")
 
   // Team communication (Phase 7)
   createdChannels    Channel[]        @relation("ChannelCreator")
@@ -154,6 +156,9 @@ model Organization {
   githubEvents       GitHubEvent[]
   taskGithubLinks    TaskGitHubLink[]
   outboxEvents       OutboxEvent[]
+  workflows          Workflow[]
+  workflowExecutions WorkflowExecution[]
+  workflowLogs       WorkflowExecutionLog[]
 
   @@index([ownerId])
   @@map("organizations")
@@ -211,6 +216,7 @@ model Workspace {
   sprints   Sprint[]
 
   githubRepositories GitHubRepository[]
+  workflows          Workflow[]
 
   @@unique([organizationId, slug])
   @@unique([id, organizationId]) // lets github_repositories prove it points at a workspace of the same organization
@@ -269,6 +275,7 @@ model Project {
   activities   Activity[]
 
   documents Document[]
+  workflows Workflow[]
 
   @@unique([workspaceId, key])
   @@index([organizationId, workspaceId, archivedAt])
@@ -904,4 +911,129 @@ model OutboxEvent {
 
   @@index([status, createdAt])
   @@map("outbox_events")
+}
+
+// ------------------------------------------------------------------------------------------------
+// Workflow automation (Phase 10, ADR-031)
+// ------------------------------------------------------------------------------------------------
+
+enum WorkflowExecutionStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  SKIPPED // the conditions were not met
+}
+
+enum WorkflowStepStatus {
+  SUCCEEDED
+  FAILED
+  SKIPPED
+}
+
+/// An automation: "when TRIGGER happens, and CONDITIONS hold, do ACTIONS". It belongs to one
+/// workspace, and optionally to one project of that workspace (then it only ever touches that
+/// project). Its scope can never change. The JSON columns are checked against versioned schemas
+/// in packages/shared before saving and again before running; the database only checks their shape.
+model Workflow {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  workspaceId    String   @db.Uuid
+  /// Null = workspace-level (all eligible projects of the workspace); set = this project only.
+  projectId      String?  @db.Uuid
+  name           String
+  description    String?
+  /// New workflows start switched off, so nothing runs before someone has reviewed it.
+  enabled        Boolean  @default(false)
+  schemaVersion  Int      @default(1)
+  /// Goes up by one on every change to trigger, conditions or actions; executions record it.
+  version        Int      @default(1)
+  /// A copy of trigger.type, so finding the workflows for an event is one indexed lookup.
+  triggerType    String
+  trigger        Json
+  conditions     Json
+  actions        Json
+  createdById    String   @db.Uuid
+  updatedById    String?  @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace           @relation(fields: [workspaceId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  project      Project?            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy    User                @relation("WorkflowCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy    User?               @relation("WorkflowUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  executions   WorkflowExecution[]
+
+  @@unique([id, organizationId]) // for the composite foreign keys below
+  @@index([organizationId, triggerType, enabled])
+  @@index([organizationId, workspaceId, projectId])
+  @@map("workflows")
+}
+
+/// One run of one workflow for one event. UNIQUE(workflowId, eventId) is what makes a repeated or
+/// simultaneous delivery of the same event run the workflow only once. It keeps a COPY of the
+/// definition it ran with, so later edits or deletion of the workflow cannot rewrite what happened.
+model WorkflowExecution {
+  id                  String                  @id @default(uuid(7)) @db.Uuid
+  organizationId      String                  @db.Uuid
+  workflowId          String                  @db.Uuid
+  workflowName        String
+  workflowVersion     Int
+  /// {schemaVersion, trigger, conditions, actions} exactly as they were when the run was created.
+  definition          Json
+  /// The id of the domain event (outbox row) that caused this run.
+  eventId             String                  @db.Uuid
+  eventType           String
+  /// Ids only (project, task, who acted); never content.
+  context             Json
+  status              WorkflowExecutionStatus @default(QUEUED)
+  attempts            Int                     @default(0)
+  /// The next action to run. A retry continues here; finished actions are never run again.
+  nextStep            Int                     @default(0)
+  /// How many workflows this run is downstream of (0 = caused by a person or an outside event).
+  depth               Int                     @default(0)
+  /// The workflows in that chain, so a workflow can never trigger itself, even indirectly.
+  ancestorWorkflowIds String[]                @db.Uuid
+  error               String?
+  createdAt           DateTime                @default(now()) @db.Timestamptz(3)
+  startedAt           DateTime?               @db.Timestamptz(3)
+  finishedAt          DateTime?               @db.Timestamptz(3)
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workflow     Workflow               @relation(fields: [workflowId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  logs         WorkflowExecutionLog[]
+
+  @@unique([workflowId, eventId])
+  @@unique([id, organizationId])
+  @@index([organizationId, workflowId, createdAt])
+  @@index([status, createdAt])
+  @@map("workflow_executions")
+}
+
+/// One attempt at one action of a run. Written once, when the attempt ends, and never changed:
+/// a retry adds a new row, so failures and retries stay on record. A step can SUCCEED only once.
+model WorkflowExecutionLog {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  organizationId String             @db.Uuid
+  executionId    String             @db.Uuid
+  stepIndex      Int
+  attempt        Int
+  actionType     String
+  status         WorkflowStepStatus
+  targetType     String?
+  targetId       String?            @db.Uuid
+  /// The key the action used to make itself safe to repeat: "<executionId>:<stepIndex>".
+  idempotencyKey String
+  /// A short, content-free description of what happened (ids and counts).
+  outcome        Json?
+  error          String?
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  execution    WorkflowExecution @relation(fields: [executionId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([executionId, stepIndex, attempt])
+  @@index([executionId, stepIndex])
+  @@map("workflow_execution_logs")
 }

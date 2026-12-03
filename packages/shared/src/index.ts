@@ -12,3 +12,4 @@ export * from './documents';
 export * from './cookies';
 export * from './chat';
 export * from './github';
+export * from './workflows';
