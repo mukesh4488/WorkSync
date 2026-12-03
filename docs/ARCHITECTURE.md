@@ -86,6 +86,8 @@ Retries: exponential backoff, max attempts; manual retry only for safe (idempote
 
 Actions run as a "system actor" limited to the workflow's organization.
 
+**Task events (Phase 10, slice 2).** `TasksService` writes a `task.created`, `task.status_changed` or `task.assigned` row to the outbox in the same transaction as the change (`apps/api/src/tasks/task-events.service.ts`). An event is written only for a real change: the task row is locked and re-read inside the transaction, so a repeated or simultaneous identical request writes one event. Each event has a key made from the change itself (the task, or its task-history row), so one change can never produce two events. The payload (`taskEventPayloadSchemaV1`, in `packages/shared`) holds ids and the status pair only, plus the actor (a person, or `system` with a source) and the workflow chain (depth and ancestor workflow ids; a change made by a workflow is one level deeper). Until the engine (slice 3) exists, `TaskEventAcknowledger` accepts the events so the worker does not mark them FAILED.
+
 ## 7. GitHub integration flow (built in Phase 9, see ADR-030)
 
 ```

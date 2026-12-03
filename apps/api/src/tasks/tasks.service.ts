@@ -28,13 +28,15 @@ import { ActivityService } from '../projects/activity.service';
 import { fromDateStr, toDateStr, toUserRef, todayDate, userRefSelect } from '../projects/mappers';
 import { ProjectsService } from '../projects/projects.service';
 import { StorageService } from '../storage/storage.service';
+import type { ChangeActor } from './change-actor';
+import { TaskEventsService } from './task-events.service';
 import { toAttachmentDto } from './attachments.service';
 import { computePosition, POSITION_GAP } from './position';
 
 const CLOSED: TaskStatus[] = ['COMPLETED', 'CANCELLED'];
 
 const taskInclude = {
-  project: { select: { id: true, key: true, name: true, archivedAt: true } },
+  project: { select: { id: true, key: true, name: true, archivedAt: true, workspaceId: true } },
   assignees: { include: { user: { select: userRefSelect } }, orderBy: { assignedAt: 'asc' } },
   labels: { include: { label: true } },
   blockedBy: { include: { dependsOn: { select: { status: true } } } },
@@ -47,16 +49,7 @@ const taskInclude = {
 } satisfies Prisma.TaskInclude;
 type TaskRow = Prisma.TaskGetPayload<{ include: typeof taskInclude }>;
 
-/**
- * Who a change is recorded as. A person has a user id; an automatic change (for example a merged
- * pull request) has none and says where it came from instead, so history and activity can show
- * "System" and the source.
- */
-export interface ChangeActor {
-  organizationId: string;
-  userId: string | null;
-  source?: string;
-}
+export type { ChangeActor };
 
 interface Change {
   field: string;
@@ -71,6 +64,7 @@ export class TasksService {
     private readonly projects: ProjectsService,
     private readonly activity: ActivityService,
     private readonly storage: StorageService,
+    private readonly events: TaskEventsService,
   ) {}
 
   // ---------------------------------------------------------------- mapping
@@ -162,6 +156,25 @@ export class TasksService {
   }
 
   // ------------------------------------------------------------------- read
+
+  /**
+   * Locks the task row for the rest of the transaction and reads it fresh. Changes are worked out
+   * from THIS copy, so two requests at the same moment can never both think they changed the
+   * value (which would record, and announce, one change twice).
+   */
+  private async lockAndReload(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    taskId: string,
+  ): Promise<TaskRow> {
+    await tx.$queryRaw`SELECT "id" FROM "tasks" WHERE "id" = ${taskId}::uuid AND "organizationId" = ${organizationId}::uuid FOR UPDATE`;
+    const row = await tx.task.findFirst({
+      where: { id: taskId, organizationId },
+      include: taskInclude,
+    });
+    if (!row) throw new NotFoundException('Task not found');
+    return row;
+  }
 
   async list(
     ctx: OrgContext,
@@ -423,6 +436,11 @@ export class TasksService {
         },
         tx,
       );
+      // Written in this same transaction: the task and its events exist together or not at all.
+      const actor: ChangeActor = { organizationId: ctx.organizationId, userId: ctx.userId };
+      const subject = { id: task.id, projectId, workspaceId: project.workspaceId };
+      await this.events.created(tx, actor, subject);
+      await this.events.assigned(tx, actor, subject, assigneeIds, 'created');
       return task.id;
     });
     return this.getDetail(ctx.organizationId, taskId);
@@ -435,9 +453,10 @@ export class TasksService {
     ctx: ChangeActor,
     task: TaskRow,
     changes: Change[],
-  ): Promise<void> {
-    if (changes.length === 0) return;
-    await tx.taskHistory.createMany({
+  ): Promise<Map<string, string>> {
+    const historyIds = new Map<string, string>();
+    if (changes.length === 0) return historyIds;
+    const rows = await tx.taskHistory.createManyAndReturn({
       data: changes.map((c) => ({
         organizationId: ctx.organizationId,
         taskId: task.id,
@@ -446,10 +465,22 @@ export class TasksService {
         oldValue: c.oldValue,
         newValue: c.newValue,
       })),
+      select: { id: true, field: true },
     });
+    for (const r of rows) historyIds.set(r.field, r.id);
     const key = `${task.project.key}-${task.number}`;
     const status = changes.find((c) => c.field === 'status');
     if (status) {
+      await this.events.statusChanged(
+        tx,
+        ctx,
+        { id: task.id, projectId: task.projectId, workspaceId: task.project.workspaceId },
+        {
+          historyId: historyIds.get('status')!,
+          from: status.oldValue as TaskStatus,
+          to: status.newValue as TaskStatus,
+        },
+      );
       await this.activity.record(
         {
           organizationId: ctx.organizationId,
@@ -489,6 +520,7 @@ export class TasksService {
         tx,
       );
     }
+    return historyIds;
   }
 
   /**
@@ -528,53 +560,50 @@ export class TasksService {
   }
 
   async update(ctx: OrgContext, taskId: string, input: UpdateTaskInput): Promise<TaskDetailDto> {
-    const task = await this.findWritable(ctx.organizationId, taskId);
-
-    const changes: Change[] = [];
-    const data: Prisma.TaskUncheckedUpdateInput = {};
-    if (input.title !== undefined && input.title !== task.title) {
-      data.title = input.title;
-      changes.push({ field: 'title', oldValue: task.title, newValue: input.title });
-    }
-    if (input.description !== undefined && (input.description || null) !== task.description) {
-      data.description = input.description || null;
-      // The text itself can be long, so history only records that it changed.
-      changes.push({ field: 'description', oldValue: null, newValue: 'updated' });
-    }
-    if (input.priority !== undefined && input.priority !== task.priority) {
-      data.priority = input.priority;
-      changes.push({ field: 'priority', oldValue: task.priority, newValue: input.priority });
-    }
-    if (input.dueDate !== undefined && input.dueDate !== toDateStr(task.dueDate)) {
-      data.dueDate = fromDateStr(input.dueDate);
-      changes.push({
-        field: 'dueDate',
-        oldValue: toDateStr(task.dueDate),
-        newValue: input.dueDate,
-      });
-    }
-    if (input.estimate !== undefined && input.estimate !== task.estimate) {
-      data.estimate = input.estimate;
-      changes.push({
-        field: 'estimate',
-        oldValue: task.estimate === null ? null : String(task.estimate),
-        newValue: input.estimate === null ? null : String(input.estimate),
-      });
-    }
-    const statusChange = input.status !== undefined && input.status !== task.status;
-    if (statusChange) {
-      data.status = input.status;
-      data.completedAt = input.status === 'COMPLETED' ? new Date() : null;
-      changes.push({ field: 'status', oldValue: task.status, newValue: input.status! });
-    }
+    await this.findWritable(ctx.organizationId, taskId); // 404 and archived-project checks
 
     await this.prisma.$transaction(async (tx) => {
-      if (statusChange) {
+      const task = await this.lockAndReload(tx, ctx.organizationId, taskId);
+      const changes: Change[] = [];
+      const data: Prisma.TaskUncheckedUpdateInput = {};
+      if (input.title !== undefined && input.title !== task.title) {
+        data.title = input.title;
+        changes.push({ field: 'title', oldValue: task.title, newValue: input.title });
+      }
+      if (input.description !== undefined && (input.description || null) !== task.description) {
+        data.description = input.description || null;
+        // The text itself can be long, so history only records that it changed.
+        changes.push({ field: 'description', oldValue: null, newValue: 'updated' });
+      }
+      if (input.priority !== undefined && input.priority !== task.priority) {
+        data.priority = input.priority;
+        changes.push({ field: 'priority', oldValue: task.priority, newValue: input.priority });
+      }
+      if (input.dueDate !== undefined && input.dueDate !== toDateStr(task.dueDate)) {
+        data.dueDate = fromDateStr(input.dueDate);
+        changes.push({
+          field: 'dueDate',
+          oldValue: toDateStr(task.dueDate),
+          newValue: input.dueDate,
+        });
+      }
+      if (input.estimate !== undefined && input.estimate !== task.estimate) {
+        data.estimate = input.estimate;
+        changes.push({
+          field: 'estimate',
+          oldValue: task.estimate === null ? null : String(task.estimate),
+          newValue: input.estimate === null ? null : String(input.estimate),
+        });
+      }
+      if (input.status !== undefined && input.status !== task.status) {
+        data.status = input.status;
+        data.completedAt = input.status === 'COMPLETED' ? new Date() : null;
+        changes.push({ field: 'status', oldValue: task.status, newValue: input.status });
         // A task that changes column goes to the bottom of its new column.
         data.position = await this.bottomPosition(
           tx,
           task.projectId,
-          input.status!,
+          input.status,
           task.parentTaskId,
           task.id,
         );
@@ -610,8 +639,9 @@ export class TasksService {
       );
     }
 
-    const statusChange = input.status !== task.status;
     await this.prisma.$transaction(async (tx) => {
+      const fresh = await this.lockAndReload(tx, ctx.organizationId, taskId);
+      const statusChange = input.status !== fresh.status;
       const data: Prisma.TaskUncheckedUpdateInput = { status: input.status };
       if (statusChange) data.completedAt = input.status === 'COMPLETED' ? new Date() : null;
 
@@ -628,8 +658,8 @@ export class TasksService {
       }
       await tx.task.update({ where: { id: task.id }, data });
       if (statusChange) {
-        await this.saveChanges(tx, ctx, task, [
-          { field: 'status', oldValue: task.status, newValue: input.status },
+        await this.saveChanges(tx, ctx, fresh, [
+          { field: 'status', oldValue: fresh.status, newValue: input.status },
         ]);
       }
     });
@@ -678,56 +708,61 @@ export class TasksService {
   // ------------------------------------------------- assignees and labels
 
   async setAssignees(ctx: OrgContext, taskId: string, userIds: string[]): Promise<TaskDetailDto> {
-    const task = await this.findWritable(ctx.organizationId, taskId);
+    await this.findWritable(ctx.organizationId, taskId); // 404 and archived-project checks
     const wanted = [...new Set(userIds)];
     await this.assertOrgMembers(ctx.organizationId, wanted);
 
-    const before = task.assignees.map((a) => a.userId);
-    const added = wanted.filter((id) => !before.includes(id));
-    const removed = before.filter((id) => !wanted.includes(id));
-    if (added.length || removed.length) {
+    await this.prisma.$transaction(async (tx) => {
+      // Worked out from the locked, fresh copy: only people really added or removed count.
+      const fresh = await this.lockAndReload(tx, ctx.organizationId, taskId);
+      const before = fresh.assignees.map((a) => a.userId);
+      const added = wanted.filter((id) => !before.includes(id));
+      const removed = before.filter((id) => !wanted.includes(id));
+      if (!added.length && !removed.length) return;
+
       const names = async (ids: string[]) =>
         ids.length
-          ? (
-              await this.prisma.user.findMany({
-                where: { id: { in: ids } },
-                select: { name: true },
-              })
-            )
+          ? (await tx.user.findMany({ where: { id: { in: ids } }, select: { name: true } }))
               .map((u) => u.name)
               .sort()
               .join(', ')
           : null;
       const oldNames = await names(before);
       const newNames = await names(wanted);
-      await this.prisma.$transaction(async (tx) => {
-        if (removed.length)
-          await tx.taskAssignee.deleteMany({ where: { taskId, userId: { in: removed } } });
-        if (added.length)
-          await tx.taskAssignee.createMany({ data: added.map((userId) => ({ taskId, userId })) });
-        await this.saveChanges(tx, ctx, task, [
-          { field: 'assignees', oldValue: oldNames, newValue: newNames },
-        ]);
-        if (added.length) {
-          await this.activity.record(
-            {
-              organizationId: ctx.organizationId,
-              projectId: task.projectId,
-              actorId: ctx.userId,
-              type: 'task.assigned',
-              entityType: 'task',
-              entityId: task.id,
-              metadata: {
-                key: `${task.project.key}-${task.number}`,
-                title: task.title,
-                userIds: added,
-              },
+      if (removed.length)
+        await tx.taskAssignee.deleteMany({ where: { taskId, userId: { in: removed } } });
+      if (added.length)
+        await tx.taskAssignee.createMany({ data: added.map((userId) => ({ taskId, userId })) });
+      const historyIds = await this.saveChanges(tx, ctx, fresh, [
+        { field: 'assignees', oldValue: oldNames, newValue: newNames },
+      ]);
+      if (added.length) {
+        // Only people who were newly added count; removing someone is not an assignment.
+        await this.events.assigned(
+          tx,
+          ctx,
+          { id: fresh.id, projectId: fresh.projectId, workspaceId: fresh.project.workspaceId },
+          added,
+          historyIds.get('assignees')!,
+        );
+        await this.activity.record(
+          {
+            organizationId: ctx.organizationId,
+            projectId: fresh.projectId,
+            actorId: ctx.userId,
+            type: 'task.assigned',
+            entityType: 'task',
+            entityId: fresh.id,
+            metadata: {
+              key: `${fresh.project.key}-${fresh.number}`,
+              title: fresh.title,
+              userIds: added,
             },
-            tx,
-          );
-        }
-      });
-    }
+          },
+          tx,
+        );
+      }
+    });
     return this.getDetail(ctx.organizationId, taskId);
   }
 

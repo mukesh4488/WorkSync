@@ -35,6 +35,9 @@ const until = async (check: () => Promise<boolean> | boolean, ms = 10_000) => {
   throw new Error('timed out waiting');
 };
 
+// Creating tasks in a test also writes task events; these tests only care about GitHub messages.
+const GITHUB_ROWS = { type: 'github.event.received' };
+
 interface Pr {
   action?: string;
   number?: number;
@@ -514,7 +517,7 @@ describe('GitHub events become task links and merges (e2e)', () => {
       const t = await mk();
       await send({ title: t.key }).expect(202);
       await prisma.gitHubEvent.updateMany({ data: { status: 'PROCESSED' } });
-      const out = await prisma.outboxEvent.findFirstOrThrow();
+      const out = await prisma.outboxEvent.findFirstOrThrow({ where: GITHUB_ROWS });
       await app.get(GitHubEventHandler).handle({
         id: out.id,
         organizationId: out.organizationId,
@@ -530,7 +533,7 @@ describe('GitHub events become task links and merges (e2e)', () => {
       await enable();
       const t = await mk({ status: 'IN_PROGRESS' });
       await send({ action: 'closed', merged: true, state: 'closed', title: t.key }).expect(202);
-      const out = await prisma.outboxEvent.findFirstOrThrow();
+      const out = await prisma.outboxEvent.findFirstOrThrow({ where: GITHUB_ROWS });
       const handler = app.get(GitHubEventHandler);
       const message = {
         id: out.id,
@@ -554,7 +557,7 @@ describe('GitHub events become task links and merges (e2e)', () => {
       await send({ action: 'closed', merged: true, state: 'closed', title: t.key }).expect(202);
       await send({ action: 'closed', merged: true, state: 'closed', title: t.key }).expect(202);
       const handler = app.get(GitHubEventHandler);
-      const outs = await prisma.outboxEvent.findMany();
+      const outs = await prisma.outboxEvent.findMany({ where: GITHUB_ROWS });
       await Promise.all(
         outs.map((o) =>
           handler.handle({
@@ -632,7 +635,10 @@ describe('GitHub events become task links and merges (e2e)', () => {
       try {
         await send({ action: 'closed', merged: true, state: 'closed', title: t.key }).expect(202);
         await dispatcher.dispatchBatch();
-        await until(async () => (await prisma.outboxEvent.findFirstOrThrow()).status === 'FAILED');
+        await until(
+          async () =>
+            (await prisma.outboxEvent.findFirstOrThrow({ where: GITHUB_ROWS })).status === 'FAILED',
+        );
       } finally {
         spy.mockRestore();
       }

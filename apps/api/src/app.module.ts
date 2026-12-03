@@ -24,6 +24,7 @@ import { ProjectsModule } from './projects/projects.module';
 import { StorageModule } from './storage/storage.module';
 import { TasksModule } from './tasks/tasks.module';
 import { UsersModule } from './users/users.module';
+import { WorkflowsModule } from './workflows/workflows.module';
 
 @Module({
   imports: [
@@ -75,6 +76,7 @@ import { UsersModule } from './users/users.module';
     ChatModule,
     SprintsModule,
     GitHubModule,
+    WorkflowsModule,
     RealtimeModule,
   ],
   controllers: [HealthController],

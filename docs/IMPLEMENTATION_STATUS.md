@@ -145,6 +145,12 @@ Nothing in code. Waiting on you for the manual real-GitHub check (`SETUP_GUIDE.m
 
 The 19 MinIO failures need the object-storage container, which this environment does not run; they are unrelated to Phase 9 and failed identically before it. The queue and event tests need a local Redis (`REDIS_URL`); they use a private key prefix per run.
 
+## Phase 10 progress (in progress, nothing pushed)
+
+- **Slice 1 (done):** database tables and rules for workflows, runs and logs; versioned shared schemas.
+- **Slice 2 (done):** task events (`task.created`, `task.status_changed`, `task.assigned`) are written to the outbox in the same transaction as the task change, only for real changes, with the actor and workflow chain. A temporary acknowledger accepts them until the engine arrives in slice 3.
+- Slices 3 to 8 (engine, execution, actions, API, builder UI, final docs and ADR-031) are not started.
+
 ## Next development task
 
 **Phase 10 — Workflow automation** per the roadmap. It reuses the Phase 9 outbox, dispatcher, worker and handler registry (register a handler per event type, write outbox rows with `OutboxService.add`). Capacity and workload (from Phase 8) can be scheduled any time; the design is in `DATABASE_DESIGN.md`.

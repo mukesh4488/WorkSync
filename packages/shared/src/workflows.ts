@@ -321,6 +321,70 @@ export function canChainWorkflow(chain: ChainInfo, workflowId: string): ChainVer
   return { ok: true };
 }
 
+// ------------------------------------------------------------ Task events
+
+/** The task events that are written to the outbox for workflows (the outbox type = the trigger type). */
+export const WORKFLOW_TASK_EVENT_TYPES = [
+  'task.created',
+  'task.status_changed',
+  'task.assigned',
+] as const;
+export type WorkflowTaskEventType = (typeof WORKFLOW_TASK_EVENT_TYPES)[number];
+
+/** Who caused a change: a person, or the system (an integration or a workflow). */
+export const taskEventActorSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('user'), userId: z.uuid() }),
+  z.strictObject({
+    kind: z.literal('system'),
+    /** e.g. "github" or "workflow". */
+    source: z.string().min(1).max(50),
+    workflowId: z.uuid().optional(),
+    executionId: z.uuid().optional(),
+  }),
+]);
+export type TaskEventActor = z.infer<typeof taskEventActorSchema>;
+
+const taskEventBase = {
+  version: z.literal(1),
+  organizationId: z.uuid(),
+  workspaceId: z.uuid(),
+  projectId: z.uuid(),
+  taskId: z.uuid(),
+  actor: taskEventActorSchema,
+  /** The workflows that led to this change. Depth 0 and none = a person or an outside event. */
+  chain: z
+    .strictObject({
+      depth: z
+        .number()
+        .int()
+        .min(0)
+        .max(WORKFLOW_MAX_CHAIN_DEPTH + 1),
+      ancestorWorkflowIds: z.array(z.uuid()).max(WORKFLOW_MAX_CHAIN_DEPTH + 1),
+    })
+    .refine((c) => c.ancestorWorkflowIds.length === c.depth, 'The chain does not match its depth'),
+};
+
+/**
+ * What a task event carries: ids and the few facts needed to match a trigger, never titles,
+ * descriptions or comments. The workflow engine re-reads the task when it runs.
+ */
+export const taskEventPayloadSchemaV1 = z.discriminatedUnion('event', [
+  z.strictObject({ ...taskEventBase, event: z.literal('task.created') }),
+  z.strictObject({
+    ...taskEventBase,
+    event: z.literal('task.status_changed'),
+    from: z.enum(TASK_STATUSES),
+    to: z.enum(TASK_STATUSES),
+  }),
+  z.strictObject({
+    ...taskEventBase,
+    event: z.literal('task.assigned'),
+    /** The person who was just assigned (one event per person). */
+    userId: z.uuid(),
+  }),
+]);
+export type TaskEventPayload = z.infer<typeof taskEventPayloadSchemaV1>;
+
 /** The key an action uses to make itself safe to repeat: one per run and step. */
 export const workflowStepKey = (executionId: string, stepIndex: number) =>
   `${executionId}:${stepIndex}`;
