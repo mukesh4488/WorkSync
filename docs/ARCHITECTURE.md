@@ -86,9 +86,28 @@ Retries: exponential backoff, max attempts; manual retry only for safe (idempote
 
 Actions run as a "system actor" limited to the workflow's organization.
 
-## 7. GitHub integration flow
+## 7. GitHub integration flow (built in Phase 9, see ADR-030)
 
-OAuth connect → encrypted token stored → user selects repositories → webhook registered → `POST /webhooks/github` verifies HMAC signature (`X-Hub-Signature-256`) on the **raw body** → stores `GitHubEvent` keyed by `X-GitHub-Delivery` (unique, so duplicates are ignored) → queued → worker updates linked tasks, writes activity, emits events for workflows.
+```
+Browser ── connect ──► API ── redirect ──► GitHub (person approves)
+                         ▲                       │
+                         └──── /github/callback ◄┘   (state + same person checked, token stored encrypted)
+
+GitHub ── POST /webhooks/github/:repositoryId ──► API
+          1. repository found   2. HMAC checked on the raw bytes   3. content read
+          4. ONE transaction: github_events row + outbox_events row      ──► 202
+
+Worker (separate process, same code base)
+   dispatcher ── FOR UPDATE SKIP LOCKED ──► BullMQ job (id = outbox id) ──► worker
+   worker ── handler registry ──► GitHubEventHandler (one transaction):
+        lock event → read task keys from title + branch → link tasks of the repository's workspace
+        → first "merged" event + project opt-in → TasksService.completeAsSystem
+   after commit ── Redis note ──► API ── Socket.IO "something changed" ──► browsers
+```
+
+Everything that touches GitHub goes through one class (`GitHubClient`): fixed time limits, no redirects followed, names checked before they are placed in addresses, tokens only in the `Authorization` header, error messages that never copy GitHub's answers. The token is decrypted only inside `GitHubService`, only to call GitHub.
+
+**Background processing is generic.** `apps/api/src/queue/` holds the outbox, dispatcher, worker and handler registry; GitHub is the first user. Phase 10 (workflow automation) registers its own handlers with `OutboxHandlerRegistry` and writes its own outbox rows with `OutboxService.add(tx, …)`. Delivery is at least once, so handlers must be safe to run twice. The worker is started with `npm run dev:worker` (development) or `npm run start:worker -w @worksync/api` (built); it needs `REDIS_URL`.
 
 ## 8. API conventions
 
@@ -210,6 +229,23 @@ All routes are under `/organizations/:orgId/sprints`. Reading needs only members
 The burndown is rebuilt day by day from the sprint's add/remove history and the tasks' status history, so it stays correct when tasks are added, removed, reopened or cancelled mid-sprint. Days that have not happened yet only carry the ideal line.
 
 Task API additions: `estimate` (0..100 story points, nullable) on create/update (changes go to task history), `sprint {id,name}` on every task summary, and the list filters `sprintId` (`none` = backlog) and `workspaceId`.
+
+### 9g. GitHub API (Phase 9, built; see ADR-030)
+
+Routes under `/organizations/:orgId/github` need membership; everything except reading the status needs `integration:manage` (Admin, Owner). Outsiders and other tenants get 404.
+
+| Route                                              | What it does                                                                                                                                                       |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /`                                            | Status for every member: `configured`, `connected`, GitHub login, attached repositories. Never any secret                                                          |
+| `POST /connect`                                    | Saves a single-use state (10 minutes, one open attempt per person) and returns the GitHub address to send the browser to                                           |
+| `DELETE /`                                         | Disconnect: removes webhooks on GitHub (best effort), revokes the grant, forgets the connection and its repositories. Task links stay                              |
+| `GET /repositories/available?page=`                | Repositories the connected account administers (only those can get a webhook), marked if already attached                                                          |
+| `POST /repositories` `{workspaceId, githubRepoId}` | Attach to one workspace of this organization: asks GitHub for the repository itself, creates its own webhook secret, installs the webhook. 409 if already attached |
+| `DELETE /repositories/:repositoryId`               | Removes the webhook and the repository here                                                                                                                        |
+
+Outside the organization prefix: `GET /github/callback` (login required; checks the state, the same person and the permission again, then redirects to Settings → Integrations with a fixed result code) and `POST /webhooks/github/:repositoryId` (public, signed, throttled; see section 7).
+
+Related changes: `githubMergeCompletes` (boolean, default false) on projects (`PATCH` needs `project:manage`); `githubLinks` on the task detail; task history `actor` can be `null` ("System"); new activity types `task.pr_linked` and `task.pr_merged`.
 
 ## 10. Environments
 

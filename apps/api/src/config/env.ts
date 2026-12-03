@@ -33,6 +33,25 @@ export const envSchema = z
       .enum(['true', 'false'])
       .default('true')
       .transform((v) => v === 'true'),
+
+    // Redis: used by the background worker's queue (BullMQ). The API itself only writes to the
+    // database (the outbox), so it runs without Redis; the worker refuses to start without it.
+    REDIS_URL: z.string().min(1).optional(),
+    QUEUE_PREFIX: z
+      .string()
+      .regex(/^[A-Za-z0-9:_-]{1,40}$/)
+      .default('worksync'),
+
+    // GitHub integration (ADR-030). All optional: when none is set the GitHub screens say
+    // "not configured". When any is set, the whole group is required.
+    GITHUB_CLIENT_ID: z.string().min(1).optional(),
+    GITHUB_CLIENT_SECRET: z.string().min(1).optional(),
+    /** 32 random bytes, base64. Encrypts stored GitHub tokens and webhook secrets (AES-256-GCM). */
+    GITHUB_TOKEN_ENCRYPTION_KEY: z.string().min(1).optional(),
+    /** Where GitHub can reach this API from the internet, e.g. https://abc.ngrok.app (no path). */
+    API_PUBLIC_URL: z.url().optional(),
+    GITHUB_API_URL: z.url().default('https://api.github.com'),
+    GITHUB_OAUTH_URL: z.url().default('https://github.com'),
   })
   .superRefine((env, ctx) => {
     if (env.S3_ENDPOINT && (!env.S3_ACCESS_KEY || !env.S3_SECRET_KEY)) {
@@ -41,6 +60,42 @@ export const envSchema = z
         path: ['S3_ACCESS_KEY'],
         message: 'S3_ACCESS_KEY and S3_SECRET_KEY are required when S3_ENDPOINT is set',
       });
+    }
+    const github = [
+      'GITHUB_CLIENT_ID',
+      'GITHUB_CLIENT_SECRET',
+      'GITHUB_TOKEN_ENCRYPTION_KEY',
+      'API_PUBLIC_URL',
+    ] as const;
+    if (github.some((k) => env[k])) {
+      for (const k of github) {
+        if (!env[k]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [k],
+            message: `${k} is required when any GitHub setting is configured`,
+          });
+        }
+      }
+      const key = env.GITHUB_TOKEN_ENCRYPTION_KEY;
+      if (key && Buffer.from(key, 'base64').length !== 32) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['GITHUB_TOKEN_ENCRYPTION_KEY'],
+          message: 'GITHUB_TOKEN_ENCRYPTION_KEY must be 32 random bytes, base64 encoded',
+        });
+      }
+      if (
+        env.NODE_ENV === 'production' &&
+        env.API_PUBLIC_URL &&
+        !env.API_PUBLIC_URL.startsWith('https://')
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['API_PUBLIC_URL'],
+          message: 'API_PUBLIC_URL must use https in production',
+        });
+      }
     }
     if (env.NODE_ENV === 'production' && env.JWT_ACCESS_SECRET.startsWith('change-me')) {
       ctx.addIssue({

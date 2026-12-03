@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { GitHubProjectCard } from '@/features/integrations/github-project-card';
 import { useMembers } from '@/features/organizations/use-organizations';
 import { useOrg } from '@/features/organizations/org-context';
 import { ApiError } from '@/lib/api';
@@ -565,6 +566,7 @@ export function ProjectSettingsPage() {
   return (
     <div className="max-w-3xl space-y-6">
       <DetailsCard />
+      <GitHubProjectCard />
       <TeamCard />
       <LabelsCard />
       <DangerZone />

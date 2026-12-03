@@ -11,11 +11,13 @@ import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { AuditModule } from './common/audit/audit.service';
 import { CsrfGuard } from './common/csrf.guard';
 import { DocumentsModule } from './documents/documents.module';
+import { GitHubModule } from './github/github.module';
 import { SprintsModule } from './sprints/sprints.module';
 import { Env, validateEnv } from './config/env';
 import { HealthController } from './health/health.controller';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { OrgChangeRelayModule } from './realtime/org-change-relay';
 import { RealtimeCoreModule } from './realtime/realtime.service';
 import { RealtimeModule } from './realtime/realtime.module';
 import { ProjectsModule } from './projects/projects.module';
@@ -62,6 +64,7 @@ import { UsersModule } from './users/users.module';
     PrismaModule,
     AuditModule,
     RealtimeCoreModule,
+    OrgChangeRelayModule,
     AuthModule,
     UsersModule,
     OrganizationsModule,
@@ -71,6 +74,7 @@ import { UsersModule } from './users/users.module';
     DocumentsModule,
     ChatModule,
     SprintsModule,
+    GitHubModule,
     RealtimeModule,
   ],
   controllers: [HealthController],

@@ -2,5 +2,9 @@
   "name": "@worksync/worker",
   "version": "0.1.0",
   "private": true,
-  "description": "BullMQ background worker (added in Phase 10)"
+  "description": "Background worker launcher. The code lives in apps/api (src/worker.ts) so it reuses the same services.",
+  "scripts": {
+    "start": "npm run start:worker -w @worksync/api",
+    "dev": "npm run start:worker:dev -w @worksync/api"
+  }
 }

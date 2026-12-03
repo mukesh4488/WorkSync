@@ -40,11 +40,22 @@ export function describeActivity(item: ActivityDto): string {
       return `attached ${s(m.fileName) ? `“${s(m.fileName)}”` : 'a file'} to ${task}`;
     case 'attachment.removed':
       return `removed ${s(m.fileName) ? `“${s(m.fileName)}”` : 'a file'} from ${task}`;
+    case 'task.pr_linked':
+      return `linked pull request #${s(m.pullRequest) || String(m.pullRequest ?? '')} to ${task}`;
+    case 'task.pr_merged':
+      return `reports pull request #${String(m.pullRequest ?? '')} was merged for ${task}`;
     case 'comment.added':
       return `commented on ${task}`;
     default:
       return item.type;
   }
+}
+
+/** People have names; an automatic change names where it came from. */
+function actorName(item: ActivityDto): string {
+  if (item.actor) return item.actor.name;
+  const source = (item.metadata as Meta | null)?.source;
+  return source === 'github' ? 'GitHub' : 'Someone';
 }
 
 export function ActivityList({ items }: { items: ActivityDto[] }) {
@@ -60,8 +71,7 @@ export function ActivityList({ items }: { items: ActivityDto[] }) {
             </AvatarFallback>
           </Avatar>
           <p className="text-sm">
-            <span className="font-medium">{item.actor?.name ?? 'Someone'}</span>{' '}
-            {describeActivity(item)}
+            <span className="font-medium">{actorName(item)}</span> {describeActivity(item)}
             <span className="text-muted-foreground"> · {relativeTime(item.createdAt)}</span>
           </p>
         </li>

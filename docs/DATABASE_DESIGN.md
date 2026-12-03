@@ -133,14 +133,16 @@ _Not in the Phase 7 migration: full-text index on message bodies, group conversa
 **NotificationPreference** — userId, type, inApp bool, email bool, PK(userId, type).
 **Activity** — id, organizationId*, projectId?, actorId?, type*, entityType*, entityId*, metadata jsonb, createdAt. IX(organizationId, createdAt desc), IX(projectId, createdAt desc).
 **AuditLog** — id, organizationId?, actorId?, action*, targetType?, targetId?, ip?, metadata jsonb, createdAt. IX(organizationId, createdAt).
-**OutboxEvent** — id, organizationId*, type*, payload jsonb*, status* enum(PENDING, DISPATCHED, FAILED), attempts int, createdAt, dispatchedAt?. IX(status, createdAt).
 
-### GitHub
+### GitHub (built in Phase 9; the original sketch was changed in these ways, see ADR-030)
 
-**GitHubIntegration** — id, organizationId* FK (Cascade), connectedById*, githubUserId*, githubLogin*, accessTokenEnc* (AES-GCM ciphertext), tokenIv, scopes, webhookSecretEnc, createdAt. UQ(organizationId, githubUserId).
-**GitHubRepository** — id, integrationId* FK (Cascade), organizationId*, workspaceId?, githubRepoId* (bigint), fullName*, defaultBranch, webhookId?, isActive. UQ(organizationId, githubRepoId).
-**GitHubEvent** — id, repositoryId* FK (Cascade), deliveryId* **UQ** (X-GitHub-Delivery), eventType*, action?, payload jsonb, status* enum(RECEIVED, PROCESSED, FAILED, IGNORED), error?, receivedAt, processedAt?. IX(repositoryId, receivedAt).
-**TaskGitHubLink** — id, taskId* FK (Cascade), repositoryId* FK (Cascade), kind* enum(BRANCH, PULL_REQUEST, COMMIT), externalId? (PR number / sha), branchName?, url?, prState? enum(OPEN, CLOSED, MERGED), createdAt. UQ(taskId, repositoryId, kind, externalId).
+**GitHubIntegration** — id, organizationId* **UQ** (one connection per organization), connectedById* (Restrict), githubUserId*, githubLogin*, accessTokenEnc* (AES-256-GCM, `v1.<iv>.<tag>.<ciphertext>`, random IV, organization id as associated data), scopes, createdAt, updatedAt. UQ(id, organizationId) for composite keys.
+**GitHubOAuthState** — id, stateHash* **UQ** (only the hash is stored), organizationId*, userId*, expiresAt* (CHECK after createdAt), usedAt?, createdAt.
+**GitHubRepository** — id, integrationId* and workspaceId* (composite FKs with organizationId, so both must be in the same organization), organizationId*, githubRepoId*, fullName*, defaultBranch, webhookId?, **webhookSecretEnc\*** (moved here from the integration: one secret per repository), isActive. UQ(organizationId, githubRepoId). A trigger refuses to change `workspaceId` or `githubRepoId` after creation.
+**GitHubEvent** — id, organizationId*, repositoryId* (composite FK), deliveryId*, eventType*, action?, payload jsonb (only the fields we use), status* enum(RECEIVED, PROCESSED, FAILED, IGNORED), error?, receivedAt, processedAt?. **UQ(repositoryId, deliveryId)** (unique per repository, not globally).
+**TaskGitHubLink** — id, organizationId*, taskId* and repositoryId* (composite FKs, Cascade), kind* enum(BRANCH, PULL_REQUEST, COMMIT), externalId*, **title?**, branchName?, url?, prState? enum(OPEN, CLOSED, MERGED), createdAt, updatedAt. UQ(taskId, repositoryId, kind, externalId). A trigger refuses a link when the task's project is not in the repository's workspace.
+**OutboxEvent** — id, organizationId*, type*, payload jsonb*, **dedupeKey? UQ**, status* enum(PENDING, DISPATCHED, FAILED), attempts (CHECK ≥ 0), **lastError?**, createdAt, dispatchedAt?. IX(status, createdAt).
+Other changes: `projects.githubMergeCompletes` boolean default false; `task_history.actorId` is now nullable (system changes); `workspaces` gets UQ(id, organizationId).
 
 ### Automation
 

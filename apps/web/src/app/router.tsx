@@ -15,6 +15,7 @@ import { InvitePage } from '@/features/organizations/invite-page';
 import { MembersPage } from '@/features/organizations/members-page';
 import { OrgDashboardPage } from '@/features/organizations/org-dashboard-page';
 import { OrgLayout } from '@/features/organizations/org-layout';
+import { IntegrationsPage } from '@/features/integrations/integrations-page';
 import { OrgSettingsPage } from '@/features/organizations/org-settings-page';
 import { WorkspaceSettingsPage } from '@/features/organizations/workspace-settings-page';
 import { ActivityPage } from '@/features/projects/activity-page';
@@ -123,6 +124,7 @@ export const router = createBrowserRouter([
                   { path: 'organization', element: <OrgSettingsPage /> },
                   { path: 'workspace', element: <WorkspaceSettingsPage /> },
                   { path: 'members', element: <MembersPage /> },
+                  { path: 'integrations', element: <IntegrationsPage /> },
                 ],
               },
             ],

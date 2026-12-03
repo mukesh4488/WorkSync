@@ -47,6 +47,17 @@ const taskInclude = {
 } satisfies Prisma.TaskInclude;
 type TaskRow = Prisma.TaskGetPayload<{ include: typeof taskInclude }>;
 
+/**
+ * Who a change is recorded as. A person has a user id; an automatic change (for example a merged
+ * pull request) has none and says where it came from instead, so history and activity can show
+ * "System" and the source.
+ */
+export interface ChangeActor {
+  organizationId: string;
+  userId: string | null;
+  source?: string;
+}
+
 interface Change {
   field: string;
   oldValue: string | null;
@@ -231,47 +242,56 @@ export class TasksService {
 
   async getDetail(organizationId: string, taskId: string): Promise<TaskDetailDto> {
     const row = await this.findRow(organizationId, taskId);
-    const [subtaskRows, blockingRows, blockedByRows, creator, attachmentRows] = await Promise.all([
-      this.prisma.task.findMany({
-        where: { parentTaskId: taskId, organizationId },
-        orderBy: [{ position: 'asc' }, { number: 'asc' }],
-        include: taskInclude,
-      }),
-      this.prisma.taskDependency.findMany({
-        where: { dependsOnTaskId: taskId },
-        include: {
-          task: {
-            select: {
-              id: true,
-              number: true,
-              title: true,
-              status: true,
-              project: { select: { key: true } },
+    const [subtaskRows, blockingRows, blockedByRows, creator, attachmentRows, linkRows] =
+      await Promise.all([
+        this.prisma.task.findMany({
+          where: { parentTaskId: taskId, organizationId },
+          orderBy: [{ position: 'asc' }, { number: 'asc' }],
+          include: taskInclude,
+        }),
+        this.prisma.taskDependency.findMany({
+          where: { dependsOnTaskId: taskId },
+          include: {
+            task: {
+              select: {
+                id: true,
+                number: true,
+                title: true,
+                status: true,
+                project: { select: { key: true } },
+              },
             },
           },
-        },
-      }),
-      this.prisma.taskDependency.findMany({
-        where: { taskId },
-        include: {
-          dependsOn: {
-            select: {
-              id: true,
-              number: true,
-              title: true,
-              status: true,
-              project: { select: { key: true } },
+        }),
+        this.prisma.taskDependency.findMany({
+          where: { taskId },
+          include: {
+            dependsOn: {
+              select: {
+                id: true,
+                number: true,
+                title: true,
+                status: true,
+                project: { select: { key: true } },
+              },
             },
           },
-        },
-      }),
-      this.prisma.user.findUniqueOrThrow({ where: { id: row.createdById }, select: userRefSelect }),
-      this.prisma.attachment.findMany({
-        where: { taskId, organizationId },
-        orderBy: { createdAt: 'asc' },
-        include: { uploadedBy: { select: userRefSelect } },
-      }),
-    ]);
+        }),
+        this.prisma.user.findUniqueOrThrow({
+          where: { id: row.createdById },
+          select: userRefSelect,
+        }),
+        this.prisma.attachment.findMany({
+          where: { taskId, organizationId },
+          orderBy: { createdAt: 'asc' },
+          include: { uploadedBy: { select: userRefSelect } },
+        }),
+        this.prisma.taskGitHubLink.findMany({
+          where: { taskId, organizationId },
+          orderBy: { createdAt: 'asc' },
+          include: { repository: { select: { fullName: true } } },
+        }),
+      ]);
     const ref = (t: {
       id: string;
       number: number;
@@ -293,6 +313,16 @@ export class TasksService {
       blockedBy: blockedByRows.map((d) => ref(d.dependsOn)),
       blocking: blockingRows.map((d) => ref(d.task)),
       attachments: attachmentRows.map(toAttachmentDto),
+      githubLinks: linkRows.map((l) => ({
+        id: l.id,
+        kind: l.kind,
+        repository: l.repository.fullName,
+        externalId: l.externalId,
+        title: l.title,
+        branchName: l.branchName,
+        url: l.url,
+        prState: l.prState,
+      })),
     };
   }
 
@@ -309,7 +339,7 @@ export class TasksService {
       field: h.field,
       oldValue: h.oldValue,
       newValue: h.newValue,
-      actor: toUserRef(h.actor),
+      actor: h.actor ? toUserRef(h.actor) : null,
       createdAt: h.createdAt.toISOString(),
     }));
   }
@@ -402,7 +432,7 @@ export class TasksService {
 
   private async saveChanges(
     tx: Prisma.TransactionClient,
-    ctx: OrgContext,
+    ctx: ChangeActor,
     task: TaskRow,
     changes: Change[],
   ): Promise<void> {
@@ -428,7 +458,13 @@ export class TasksService {
           type: status.newValue === 'COMPLETED' ? 'task.completed' : 'task.status_changed',
           entityType: 'task',
           entityId: task.id,
-          metadata: { key, title: task.title, from: status.oldValue, to: status.newValue },
+          metadata: {
+            key,
+            title: task.title,
+            from: status.oldValue,
+            to: status.newValue,
+            ...(ctx.source ? { source: ctx.source } : {}),
+          },
         },
         tx,
       );
@@ -443,11 +479,52 @@ export class TasksService {
           type: 'task.updated',
           entityType: 'task',
           entityId: task.id,
-          metadata: { key, title: task.title, fields: others },
+          metadata: {
+            key,
+            title: task.title,
+            fields: others,
+            ...(ctx.source ? { source: ctx.source } : {}),
+          },
         },
         tx,
       );
     }
+  }
+
+  /**
+   * Completes a task on behalf of an integration, inside the caller's transaction (so it commits
+   * or rolls back together with whatever the caller records). It goes through the same history,
+   * activity, position and completedAt rules as a person's change. It is safe to call twice: the
+   * task row is locked and re-read, and a task that is already finished (or in an archived
+   * project) is left alone. Returns true only if THIS call changed the task.
+   */
+  async completeAsSystem(
+    tx: Prisma.TransactionClient,
+    actor: ChangeActor & { userId: null },
+    taskId: string,
+  ): Promise<boolean> {
+    await tx.$queryRaw`SELECT "id" FROM "tasks" WHERE "id" = ${taskId}::uuid AND "organizationId" = ${actor.organizationId}::uuid FOR UPDATE`;
+    const task = await tx.task.findFirst({
+      where: { id: taskId, organizationId: actor.organizationId },
+      include: taskInclude,
+    });
+    if (!task || task.status === 'COMPLETED' || task.status === 'CANCELLED') return false;
+    if (task.project.archivedAt) return false;
+    const position = await this.bottomPosition(
+      tx,
+      task.projectId,
+      'COMPLETED',
+      task.parentTaskId,
+      task.id,
+    );
+    await tx.task.update({
+      where: { id: task.id },
+      data: { status: 'COMPLETED', completedAt: new Date(), position },
+    });
+    await this.saveChanges(tx, actor, task, [
+      { field: 'status', oldValue: task.status, newValue: 'COMPLETED' },
+    ]);
+    return true;
   }
 
   async update(ctx: OrgContext, taskId: string, input: UpdateTaskInput): Promise<TaskDetailDto> {

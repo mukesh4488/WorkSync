@@ -21,6 +21,7 @@
     "dev": "npm run build:packages && concurrently -n api,collab,web -c blue,green,magenta \"npm run start:dev -w @worksync/api\" \"npm run dev -w @worksync/collaboration\" \"npm run dev -w @worksync/web\"",
     "dev:api": "npm run build:packages && npm run start:dev -w @worksync/api",
     "dev:web": "npm run dev -w @worksync/web",
+    "dev:worker": "npm run build:packages && npm run dev -w @worksync/worker",
     "test": "npm run test -w @worksync/api && npm run test -w @worksync/web && npm run test -w @worksync/collaboration",
     "test:e2e": "npm run test:e2e -w @worksync/api",
     "db:migrate": "npm run migrate:dev -w @worksync/database",

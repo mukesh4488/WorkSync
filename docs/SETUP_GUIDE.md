@@ -122,6 +122,85 @@ End-to-end tests. They automatically create and use a separate database called `
 | `npm run db:studio`                 | Open a visual database browser              |
 | `npm run docker:ps` / `docker:down` | Show / stop Postgres and Redis              |
 
+## 3d. GitHub integration (optional) and the background worker
+
+Everything works without GitHub. Settings → Integrations then says "GitHub is not set up on this server". The automated tests use a fake GitHub and signed sample payloads, so they never need these steps. Do this part only when you want the real thing.
+
+**What you need:** Redis running (`docker compose up -d` starts it, or `redis-server`), a GitHub account that administers at least one test repository, and a **public https address** that reaches your API (GitHub's servers must be able to call it).
+
+### Step 1 — A public address for the API (development)
+
+GitHub cannot reach `localhost`. Use a tunnel, for example `cloudflared tunnel --url http://localhost:4000` or `ngrok http 4000`. Note the https address it prints, for example `https://abc-123.trycloudflare.com`. In production this is simply your API's public address. Use only https.
+
+### Step 2 — Register a GitHub OAuth App
+
+GitHub → **Settings → Developer settings → OAuth Apps → New OAuth App**.
+
+| Field                      | Value                                                                  |
+| -------------------------- | ---------------------------------------------------------------------- |
+| Application name           | WorkSync (dev)                                                         |
+| Homepage URL               | your `WEB_ORIGIN`, e.g. `http://localhost:5173`                        |
+| Authorization callback URL | `<public address>/api/v1/github/callback` (exact, no slash at the end) |
+
+Click **Register application**, copy the **Client ID**, then **Generate a new client secret** and copy it once (GitHub shows it only once). WorkSync asks GitHub for the scopes `repo write:repo_hook`: read the repositories you can administer and add a webhook to them. (A GitHub App would allow narrower permissions; that is future work.)
+
+### Step 3 — Settings in `.env`
+
+Never paste these into chat, commits or screenshots. `.env` is not committed.
+
+```
+GITHUB_CLIENT_ID=<client id>
+GITHUB_CLIENT_SECRET=<client secret>
+GITHUB_TOKEN_ENCRYPTION_KEY=<32 random bytes, base64>
+API_PUBLIC_URL=https://abc-123.trycloudflare.com
+REDIS_URL=redis://localhost:6379
+```
+
+Create the encryption key with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` and **keep it**: without it saved GitHub tokens and webhook secrets cannot be read (you would disconnect and reconnect). All four GitHub values are required together; the API refuses to start with only some of them. `API_PUBLIC_URL` must be https in production. Optional: `QUEUE_PREFIX` (default `worksync`) separates several environments that share one Redis.
+
+### Step 4 — Start the API and the worker
+
+```powershell
+npm run dev          # API, collaboration server, website (as before)
+npm run dev:worker   # second terminal: the background worker
+```
+
+The worker moves saved webhook events into the queue and processes them (links pull requests to tasks, completes tasks). Without it, deliveries are accepted and saved, but nothing happens until it runs; nothing is lost. You can run several workers.
+
+### Step 5 — Connect and add a repository
+
+1. Sign in as an **Owner or Admin** → **Settings → Integrations → Connect GitHub**. Approve on GitHub. You return to the page and see "Connected as @yourlogin".
+2. **Add a repository**, choose the **workspace** it belongs to, click **Add** next to your test repository. WorkSync creates the webhook on GitHub with its own secret.
+
+### Step 6 — Verify (each step has an expected result)
+
+| #   | Do                                                                                                                                               | Expected                                                                                                                       |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | On GitHub: repository → **Settings → Webhooks**                                                                                                  | One hook to `<public address>/api/v1/webhooks/github/<id>`; its first "ping" delivery has a green tick (HTTP 200)              |
+| 2   | Note a task key in WorkSync (for example `WS-12`). On GitHub open a pull request titled `WS-12 Add login` (or from a branch named `ws-12-login`) | Within a few seconds the task shows a **GitHub** section with the pull request ("Open")                                        |
+| 3   | In WorkSync: project → **Settings → GitHub** → tick "Complete a task when its pull request is merged"                                            | Setting saved (it is off by default)                                                                                           |
+| 4   | Merge the pull request on GitHub                                                                                                                 | The task moves to **Completed**; History says "System"; the project activity shows "GitHub reports pull request #N was merged" |
+| 5   | On GitHub: webhook → **Recent Deliveries → Redeliver** the merge delivery                                                                        | Answered 200 and **nothing changes again** (same delivery id is recognised)                                                    |
+| 6   | Put a key from a **different workspace's** project in a pull request title                                                                       | No link is created                                                                                                             |
+| 7   | **Disconnect** in WorkSync                                                                                                                       | The webhook disappears from the GitHub repository; the app disappears from GitHub → Settings → Applications                    |
+
+### If something does not work
+
+| Symptom                                              | Likely cause and fix                                                                                                                                                                                                       |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "GitHub is not set up on this server"                | One of the four GitHub values is missing in `.env`; restart the API                                                                                                                                                        |
+| After approving, "link was not valid or has expired" | Took longer than 10 minutes, the link was used twice, or you were signed in as someone else. Start again                                                                                                                   |
+| GitHub says the redirect URI does not match          | The callback URL on the OAuth App must equal `API_PUBLIC_URL` + `/api/v1/github/callback` exactly                                                                                                                          |
+| Webhook delivery shows 401                           | The secret on GitHub no longer matches (for example the key in `.env` changed). Remove the repository in WorkSync and add it again                                                                                         |
+| Webhook delivery shows 404                           | The repository was removed or switched off in WorkSync, or the tunnel address changed (update `API_PUBLIC_URL`, re-add the repository)                                                                                     |
+| Webhook delivery shows 413                           | Body over 2 MB; not expected for pull request events                                                                                                                                                                       |
+| Delivery is 202 but nothing happens                  | The worker is not running or cannot reach Redis. Start `npm run dev:worker`                                                                                                                                                |
+| A pull request did not complete its task             | The project setting is off; the task was already completed/cancelled or the project is archived; the key is from another workspace; or the merge event arrived before the setting was turned on (merges are acted on once) |
+
+To inspect failures in the database: `SELECT id, type, status, attempts, "lastError" FROM outbox_events WHERE status = 'FAILED';` and `SELECT status, count(*) FROM github_events GROUP BY 1;`. A `FAILED` row is never retried automatically (fix the cause, then set its status back to `PENDING` and clear `lastError` to try again; the matching `github_events` row must be set back to `RECEIVED`).
+
+**Revoking access:** disconnecting in WorkSync revokes the token on GitHub. You can also revoke it yourself on GitHub → Settings → Applications → Authorized OAuth Apps; WorkSync then asks you to reconnect on the next call.
+
 ## 4. Environment variables (planned)
 
 All settings live in `.env` (never committed). `.env.example` documents each variable. A full reference table will be added in Phase 16.

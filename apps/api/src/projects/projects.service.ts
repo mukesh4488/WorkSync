@@ -147,6 +147,7 @@ export class ProjectsService {
       startDate: toDateStr(project.startDate),
       dueDate: toDateStr(project.dueDate),
       archivedAt: project.archivedAt?.toISOString() ?? null,
+      githubMergeCompletes: project.githubMergeCompletes,
       createdAt: project.createdAt.toISOString(),
       memberCount,
       stats,
@@ -296,6 +297,9 @@ export class ProjectsService {
           ...(input.status !== undefined ? { status: input.status } : {}),
           ...(input.startDate !== undefined ? { startDate: fromDateStr(input.startDate) } : {}),
           ...(input.dueDate !== undefined ? { dueDate: fromDateStr(input.dueDate) } : {}),
+          ...(input.githubMergeCompletes !== undefined
+            ? { githubMergeCompletes: input.githubMergeCompletes }
+            : {}),
         },
       });
       await this.activity.record(
@@ -306,7 +310,12 @@ export class ProjectsService {
           type: 'project.updated',
           entityType: 'project',
           entityId: projectId,
-          metadata: { fields: Object.keys(input) },
+          metadata: {
+            fields: Object.keys(input),
+            ...(input.githubMergeCompletes !== undefined
+              ? { githubMergeCompletes: input.githubMergeCompletes }
+              : {}),
+          },
         },
         tx,
       );

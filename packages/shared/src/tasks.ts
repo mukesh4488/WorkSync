@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { TaskPriority, TaskStatus } from './enums';
 import type { AttachmentDto } from './attachments';
+import type { TaskGitHubLinkDto } from './github';
 import type { LabelDto, UserRef } from './projects';
 import { TASK_ESTIMATE_MAX } from './sprints';
 
@@ -168,6 +169,7 @@ export interface TaskDetailDto extends TaskSummaryDto {
   blockedBy: TaskRef[];
   attachments: AttachmentDto[];
   blocking: TaskRef[];
+  githubLinks: TaskGitHubLinkDto[];
 }
 
 export interface CommentDto {
@@ -184,7 +186,8 @@ export interface TaskHistoryDto {
   field: string;
   oldValue: string | null;
   newValue: string | null;
-  actor: UserRef;
+  /** Empty when the system made the change (for example a merged GitHub pull request). */
+  actor: UserRef | null;
   createdAt: string;
 }
 

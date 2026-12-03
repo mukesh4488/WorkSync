@@ -88,6 +88,8 @@ export const updateProjectSchema = z
     status: projectStatusSchema.optional(),
     startDate: isoDate.nullable().optional(),
     dueDate: isoDate.nullable().optional(),
+    /** Opt-in: a merged GitHub pull request naming a task of this project completes it. */
+    githubMergeCompletes: z.boolean().optional(),
   })
   .strict()
   .refine(datesInOrder, datesMessage);
@@ -160,6 +162,7 @@ export interface ProjectDto {
   startDate: string | null;
   dueDate: string | null;
   archivedAt: string | null;
+  githubMergeCompletes: boolean;
   createdAt: string;
   memberCount: number;
   stats: ProjectStats;

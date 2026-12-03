@@ -1,7 +1,9 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import type { Env } from '../config/env';
+import { SKIP_CSRF_KEY } from './skip-csrf.decorator';
 
 export const CSRF_HEADER = 'x-requested-with';
 export const CSRF_HEADER_VALUE = 'worksync';
@@ -18,11 +20,22 @@ export const CSRF_HEADER_VALUE = 'worksync';
 export class CsrfGuard implements CanActivate {
   private readonly allowedOrigin: string;
 
-  constructor(config: ConfigService<Env, true>) {
+  constructor(
+    config: ConfigService<Env, true>,
+    private readonly reflector: Reflector,
+  ) {
     this.allowedOrigin = new URL(config.get('WEB_ORIGIN', { infer: true })).origin;
   }
 
   canActivate(context: ExecutionContext): boolean {
+    if (
+      this.reflector.getAllAndOverride<boolean>(SKIP_CSRF_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ])
+    ) {
+      return true;
+    }
     const req = context.switchToHttp().getRequest<Request>();
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return true;
 

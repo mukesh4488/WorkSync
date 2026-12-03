@@ -11,3 +11,4 @@ export * from './document-access';
 export * from './documents';
 export * from './cookies';
 export * from './chat';
+export * from './github';

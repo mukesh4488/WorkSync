@@ -32,6 +32,11 @@ export class RealtimeService {
   readonly online = new OnlineTracker();
   private server: Server | null = null;
 
+  /** True in the API process (which owns the Socket.IO server), false in the worker. */
+  get isLive(): boolean {
+    return this.server !== null;
+  }
+
   attach(server: Server): void {
     this.server = server;
   }

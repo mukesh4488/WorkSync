@@ -6,7 +6,7 @@ Rule: a feature moves to **Completed** only after it has been tested.
 
 ## Current phase
 
-**Phase 8 — sprints: complete (capacity and workload deliberately deferred). Phase 7 — team communication: complete. Phase 6 gap closure: complete.** All are committed locally and not pushed. Next: Phase 9 (GitHub integration), per the roadmap.
+**Phase 9 — GitHub integration: complete in code and tests (real-GitHub verification needs your OAuth app and a public address; exact steps in `SETUP_GUIDE.md` section 3d). Phase 8 — sprints: complete (capacity and workload deliberately deferred). Phase 7 — team communication: complete. Phase 6 gap closure: complete.** All are committed locally and not pushed. Next: Phase 10 (workflow automation), per the roadmap.
 
 _Phase numbers follow `PROJECT_ROADMAP.md` (the authority): 7 Team communication · 8 Sprints and resources · 9 GitHub · 10 Workflow automation · 11 Notifications. Earlier notes that called "comments, mentions and notifications" Phase 7, or put chat in Phase 8, were wrong and have been corrected._
 
@@ -97,9 +97,18 @@ _Limits:_ a document is restricted for everyone at once (no groups, folders or l
 - _Tests added:_ API unit 23 (lifecycle rules, schemas, burndown maths), API e2e 90 (19 database-rule, 24 sprint CRUD/lifecycle/permissions, 12 planning, 18 completion/reports/stats, plus the existing task suites re-run), web 18. Every security and integrity test was proved by mutation: removing the permission decorator, the organization filter, the workspace or subtask check, the one-open-sprint check, the carry-over rules, the row lock together with the final guard, or the organization filter on velocity each made a test fail. Two guards (the `PLANNED` condition on delete and the row lock) are redundant with a second guard on purpose; removing either alone changes nothing, removing both fails the concurrency test.
 - _Limits (by decision):_ capacity and workload per person are not built (designed in `DATABASE_DESIGN.md`); the burndown uses the task's current estimate, not its history, and a task deleted mid-sprint drops out of the live chart (the frozen report keeps it); a sprint holds at most 500 tasks and runs at most 92 days; "today" is the server's UTC date; sprints are not pushed live separately (the existing organization-wide live refresh updates open sprint pages).
 
+**Phase 9 — GitHub integration** (ADR-030). One GitHub connection per organization through OAuth; repositories attached to a workspace, each with its own webhook secret; signed, de-duplicated webhooks; pull request ↔ task links by task key in the title or branch; an opt-in per-project rule "merged pull request completes the task"; and the reusable background plumbing for Phase 10 (transactional outbox, BullMQ, a separate worker process, retries, failure records, idempotent handlers).
+
+- _Database (additive; one safe relaxation):_ `github_integrations`, `github_oauth_states`, `github_repositories`, `github_events`, `task_github_links`, `outbox_events`, `projects.githubMergeCompletes` (default off), and `task_history.actorId` now allows empty (system changes). The database itself refuses: a link between a task and a repository of another workspace or organization, moving a repository to another workspace, a second connection per organization, a repeated delivery id per repository, an expired-before-created OAuth state, and a duplicate outbox key.
+- _Security:_ tokens and webhook secrets are encrypted with AES-256-GCM (fresh 12-byte IV every time, the organization/repository id bound in as associated data, so a ciphertext copied elsewhere does not decrypt); OAuth state is random, single-use, stored only as a hash, expires in 10 minutes, and the callback needs the same logged-in person with the permission still held; the webhook checks the HMAC-SHA256 signature on the raw bytes with a constant-time comparison before parsing anything, per-repository secret, 2 MB limit, 300 requests a minute per address, repeat deliveries recognised, payload must name the repository; no token appears in any response, log, error or audit entry; only the title and branch of a pull request are used and only a few fields are stored (no description, no personal data).
+- _API / worker:_ routes in `ARCHITECTURE.md` 9g; `npm run dev:worker` starts the worker. Merge handling uses `TasksService` (history, activity, position, completedAt, sprint numbers all go through the same rules), once per merge, never for finished, cancelled or archived-project tasks.
+- _Web:_ Settings → Integrations (connect, disconnect, add/remove repositories per workspace, "not set up on this server" state, read-only view for other roles, result messages after returning from GitHub), project setting for merge-completes, a GitHub section in the task panel, "System" in task history, and GitHub entries in the project timeline.
+- _Tests added:_ API unit 14 (encryption, configuration rules, task-key reading), API e2e 140 (13 database rules, 42 connection and permissions against a fake GitHub, 35 signed-webhook intake, 15 outbox/queue against real Redis, 35 events → links → merges including sprint stats and the frozen report), web 20. Security mutation checks that each made a test fail: removing the same-person, used-state and expiry checks (the used-state check and its burn are redundant by design; removing both fails), the permission re-check at the callback, the admin-access check, the organization filter on detach, the workspace-in-organization check, the account-switch guard, the signature check, the length/HMAC comparison, the repository-id match, the inactive-repository check, the outbox write, duplicate tolerance, stored-content reduction, the action filter, the CSRF exemption and the throttle (each necessary for the webhook to work and be safe), the size limit, `SKIP LOCKED`, the job id, exponential backoff, the "no handler fails at once" rule, the FAILED marking, the error length cap, the workspace filter on task lookup, the "merged stays merged" rule, the first-merge rule, the merge-event rule, the opt-in check, the event-status guard, the finished/cancelled/archived task guards, and the `source: github` marker. Two guards are redundant on purpose: the organization filter on task lookup (the repository's workspace already fixes the organization) and the database triggers behind the application checks.
+- _Limits (by decision):_ only `pull_request` events are used (push, commit and branch events are ignored); no GitHub Enterprise Server; one GitHub account per organization; pull request authors are not mapped to WorkSync users; no notifications (Phase 11); old `github_events` and finished outbox rows are not pruned yet; a `FAILED` outbox row needs a manual reset to retry (SQL in `SETUP_GUIDE.md`); OAuth App scopes are broad (`repo`), a GitHub App with fine-grained permissions is future work; events for one pull request may be handled out of order when several workers run at once (a merged pull request always stays merged); live updates from the worker need Redis (otherwise changes show on refresh); the OAuth, hook-creation and real-delivery paths are verified against a fake GitHub and signed fixtures only, not against github.com, until you run the steps in `SETUP_GUIDE.md`.
+
 ## In progress
 
-Nothing. Phase 8 is complete; see the Phase 8 entry under Completed features.
+Nothing in code. Waiting on you for the manual real-GitHub check (`SETUP_GUIDE.md` 3d, step 6): it needs your OAuth app credentials and a public address.
 
 ## Deferred
 
@@ -113,6 +122,7 @@ Nothing. Phase 8 is complete; see the Phase 8 entry under Completed features.
 - Live updates: one API server only (rooms and presence live in memory; several servers need the Redis adapter, ADR-025); a person added to an organization through an invitation sees the change on their next page load, not live; each change refreshes the whole organization's open screens (simple and safe, not the most economical).
 - Attachments: no malware scanning, no storage quota per organization, no image thumbnails/preview (files download only); an interrupted delete can leave an orphaned stored file (harmless, unreachable).
 - Invitation links must be shared by hand; emails are not verified (Phase 11).
+- Background jobs: one Redis, no clean-up job for finished outbox rows and old GitHub events; see the Phase 9 limits.
 - Rate limiter is in-memory — move to Redis before multiple API instances (ADR-015).
 - The board loads up to 200 tasks per project view; beyond that it says so and asks to filter.
 - Overdue and "today" use the server's UTC date, not each user's time zone.
@@ -123,18 +133,18 @@ Nothing. Phase 8 is complete; see the Phase 8 entry under Completed features.
 - npm audit: 3 "high" findings in `effect`, reachable only via the Prisma CLI config loader (dev tooling).
 - No Swagger/OpenAPI docs yet (Phase 16).
 
-## Tests (run 2026-12-03, after Phase 8)
+## Tests (run 2026-12-03, after Phase 9)
 
 | Suite                           | Command            | Result                                                  |
 | ------------------------------- | ------------------ | ------------------------------------------------------- |
-| API unit (17 suites)            | `npm test`         | **157 passed**                                          |
-| API end-to-end (17 suites)      | `npm run test:e2e` | **444 passed**, 19 need MinIO (attachments, 1 realtime) |
+| API unit (19 suites)            | `npm test`         | **171 passed**                                          |
+| API end-to-end (22 suites)      | `npm run test:e2e` | **584 passed**, 19 need MinIO (attachments, 1 realtime) |
 | Collaboration server (2 suites) | `npm test`         | **39 passed**                                           |
-| Web unit/component (23 files)   | `npm test`         | **157 passed**                                          |
+| Web unit/component (24 files)   | `npm test`         | **177 passed**                                          |
 | Lint, format, type-check, build | `npm run lint` etc | pass (all workspaces)                                   |
 
-The 19 MinIO failures need the object-storage container, which this environment does not run; they are unrelated to Phase 8 and failed identically before it.
+The 19 MinIO failures need the object-storage container, which this environment does not run; they are unrelated to Phase 9 and failed identically before it. The queue and event tests need a local Redis (`REDIS_URL`); they use a private key prefix per run.
 
 ## Next development task
 
-**Phase 9 — GitHub integration** per the roadmap. Capacity and workload (from Phase 8) can be scheduled any time; the design is in `DATABASE_DESIGN.md`.
+**Phase 10 — Workflow automation** per the roadmap. It reuses the Phase 9 outbox, dispatcher, worker and handler registry (register a handler per event type, write outbox rows with `OutboxService.add`). Capacity and workload (from Phase 8) can be scheduled any time; the design is in `DATABASE_DESIGN.md`.

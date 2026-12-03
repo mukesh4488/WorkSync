@@ -38,6 +38,7 @@ import { useOthersHere } from '@/features/realtime/presence-context';
 import { syncDraft } from '@/lib/draft-sync';
 import { PRIORITY_LABELS, STATUS_LABELS, formatDay, initials, relativeTime } from '@/lib/task-meta';
 import { toastError } from '@/lib/toast-error';
+import { GitHubLinksSection } from '@/features/integrations/github-links-section';
 import { AttachmentsSection } from './attachments-section';
 import { AssigneeStack, LabelChip, StatusBadge } from './task-parts';
 import {
@@ -102,7 +103,7 @@ function HistoryPanel({
     <ul className="space-y-3">
       {data.map((h) => (
         <li key={h.id} className="text-sm">
-          <span className="font-medium">{h.actor.name}</span> {describeHistory(h)}
+          <span className="font-medium">{h.actor?.name ?? 'System'}</span> {describeHistory(h)}
           <span className="text-muted-foreground"> · {relativeTime(h.createdAt)}</span>
         </li>
       ))}
@@ -751,6 +752,8 @@ function TaskBody({
             </Select>
           )}
         </section>
+
+        <GitHubLinksSection links={task.githubLinks} />
 
         <AttachmentsSection
           orgId={orgId}

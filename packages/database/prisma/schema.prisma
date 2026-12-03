@@ -91,6 +91,9 @@ model User {
   sprintTasksAdded SprintTask[]  @relation("SprintTaskAdder")
   sprintEvents     SprintEvent[] @relation("SprintEventActor")
 
+  githubIntegrationsConnected GitHubIntegration[] @relation("GitHubConnector")
+  githubOAuthStates           GitHubOAuthState[]
+
   // Team communication (Phase 7)
   createdChannels    Channel[]        @relation("ChannelCreator")
   channelMemberships ChannelMember[]
@@ -144,6 +147,13 @@ model Organization {
   sprints      Sprint[]
   sprintTasks  SprintTask[]
   sprintEvents SprintEvent[]
+
+  githubIntegration  GitHubIntegration?
+  githubOAuthStates  GitHubOAuthState[]
+  githubRepositories GitHubRepository[]
+  githubEvents       GitHubEvent[]
+  taskGithubLinks    TaskGitHubLink[]
+  outboxEvents       OutboxEvent[]
 
   @@index([ownerId])
   @@map("organizations")
@@ -200,7 +210,10 @@ model Workspace {
   channels  Channel[]
   sprints   Sprint[]
 
+  githubRepositories GitHubRepository[]
+
   @@unique([organizationId, slug])
+  @@unique([id, organizationId]) // lets github_repositories prove it points at a workspace of the same organization
   @@map("workspaces")
 }
 
@@ -230,20 +243,22 @@ model AuditLog {
 // Dates without a time of day (start/due) use @db.Date.
 
 model Project {
-  id             String        @id @default(uuid(7)) @db.Uuid
-  organizationId String        @db.Uuid
-  workspaceId    String        @db.Uuid
-  name           String
-  key            String // short prefix for task numbers, e.g. "WS" -> WS-1, WS-2
-  description    String?
-  status         ProjectStatus @default(PLANNING)
-  startDate      DateTime?     @db.Date
-  dueDate        DateTime?     @db.Date
-  archivedAt     DateTime?     @db.Timestamptz(3)
-  taskCounter    Int           @default(0) // last task number handed out
-  createdById    String        @db.Uuid
-  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+  id                   String        @id @default(uuid(7)) @db.Uuid
+  organizationId       String        @db.Uuid
+  workspaceId          String        @db.Uuid
+  name                 String
+  key                  String // short prefix for task numbers, e.g. "WS" -> WS-1, WS-2
+  description          String?
+  status               ProjectStatus @default(PLANNING)
+  startDate            DateTime?     @db.Date
+  dueDate              DateTime?     @db.Date
+  archivedAt           DateTime?     @db.Timestamptz(3)
+  taskCounter          Int           @default(0) // last task number handed out
+  // Opt-in: a merged GitHub pull request that names a task of this project completes it.
+  githubMergeCompletes Boolean       @default(false)
+  createdById          String        @db.Uuid
+  createdAt            DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime      @updatedAt @db.Timestamptz(3)
 
   organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   workspace    Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -320,6 +335,7 @@ model Task {
   attachments Attachment[]
   history     TaskHistory[]
   sprintTasks SprintTask[]
+  githubLinks TaskGitHubLink[]
 
   @@unique([projectId, number])
   @@unique([id, organizationId]) // lets sprint_tasks prove it points at a task of the same organization
@@ -390,14 +406,14 @@ model TaskHistory {
   id             String   @id @default(uuid(7)) @db.Uuid
   organizationId String   @db.Uuid
   taskId         String   @db.Uuid
-  actorId        String   @db.Uuid
+  actorId        String?  @db.Uuid // empty = changed by the system (for example a merged GitHub pull request)
   field          String // e.g. "status", "priority", "assignees"
   oldValue       String?
   newValue       String?
   createdAt      DateTime @default(now()) @db.Timestamptz(3)
 
-  task  Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  task  Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict)
 
   @@index([taskId, createdAt])
   @@map("task_history")
@@ -725,4 +741,167 @@ model MessageMention {
   @@id([messageId, userId])
   @@index([userId])
   @@map("message_mentions")
+}
+
+// ------------------------------------------------------------------ GitHub (ADR-030)
+
+enum GitHubEventStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+enum GitHubLinkKind {
+  BRANCH
+  PULL_REQUEST
+  COMMIT
+}
+
+enum PullRequestState {
+  OPEN
+  CLOSED
+  MERGED
+}
+
+enum OutboxStatus {
+  PENDING
+  DISPATCHED
+  FAILED
+}
+
+// One GitHub connection per organization. The access token is stored ENCRYPTED (AES-256-GCM) and
+// is never sent to the browser or written to logs.
+model GitHubIntegration {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @unique @db.Uuid
+  connectedById  String   @db.Uuid
+  githubUserId   String
+  githubLogin    String
+  accessTokenEnc String // "v1.<iv>.<tag>.<ciphertext>", see token-crypto.ts
+  scopes         String   @default("")
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  connectedBy  User               @relation("GitHubConnector", fields: [connectedById], references: [id], onDelete: Restrict)
+  repositories GitHubRepository[]
+
+  @@unique([id, organizationId])
+  @@map("github_integrations")
+}
+
+// A single-use, short-lived "state" value that ties an OAuth round trip to the person and the
+// organization that started it. Only a hash is stored.
+model GitHubOAuthState {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  stateHash      String    @unique
+  organizationId String    @db.Uuid
+  userId         String    @db.Uuid
+  expiresAt      DateTime  @db.Timestamptz(3)
+  usedAt         DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("github_oauth_states")
+}
+
+// A GitHub repository attached to ONE workspace. It has its own webhook secret, so an incoming
+// event is checked against exactly this repository's secret (never routed by the payload).
+model GitHubRepository {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  organizationId   String   @db.Uuid
+  integrationId    String   @db.Uuid
+  workspaceId      String   @db.Uuid
+  githubRepoId     String
+  fullName         String
+  defaultBranch    String   @default("main")
+  webhookId        String?
+  webhookSecretEnc String
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integration  GitHubIntegration @relation(fields: [integrationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  workspace    Workspace         @relation(fields: [workspaceId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  events       GitHubEvent[]
+  links        TaskGitHubLink[]
+
+  @@unique([organizationId, githubRepoId])
+  @@unique([id, organizationId])
+  @@index([integrationId])
+  @@map("github_repositories")
+}
+
+// Every webhook delivery, stored before anything is done with it. `deliveryId` (GitHub's
+// X-GitHub-Delivery) is unique per repository, so a repeated delivery is recognised and ignored.
+model GitHubEvent {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @db.Uuid
+  repositoryId   String            @db.Uuid
+  deliveryId     String
+  eventType      String
+  action         String?
+  payload        Json
+  status         GitHubEventStatus @default(RECEIVED)
+  error          String?
+  receivedAt     DateTime          @default(now()) @db.Timestamptz(3)
+  processedAt    DateTime?         @db.Timestamptz(3)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   GitHubRepository @relation(fields: [repositoryId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([repositoryId, deliveryId])
+  @@index([organizationId, receivedAt])
+  @@map("github_events")
+}
+
+// A pull request (or branch, or commit) that mentions a task. Never created across workspaces:
+// a database rule checks the task's project is in the repository's workspace.
+model TaskGitHubLink {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @db.Uuid
+  taskId         String            @db.Uuid
+  repositoryId   String            @db.Uuid
+  kind           GitHubLinkKind
+  externalId     String // pull request number or commit sha
+  title          String?
+  branchName     String?
+  url            String?
+  prState        PullRequestState?
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @db.Timestamptz(3)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  task         Task             @relation(fields: [taskId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  repository   GitHubRepository @relation(fields: [repositoryId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([taskId, repositoryId, kind, externalId])
+  @@index([repositoryId, kind, externalId])
+  @@map("task_github_links")
+}
+
+// ------------------------------------------------------------- Outbox (ADR-009, ADR-030)
+
+// A domain event written in the SAME transaction as the change that caused it. A dispatcher
+// hands pending rows to the queue; handlers must be safe to run twice (at-least-once delivery).
+model OutboxEvent {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  type           String
+  payload        Json
+  dedupeKey      String?      @unique
+  status         OutboxStatus @default(PENDING)
+  attempts       Int          @default(0)
+  lastError      String?
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  dispatchedAt   DateTime?    @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@map("outbox_events")
 }

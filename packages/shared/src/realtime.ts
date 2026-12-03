@@ -25,8 +25,8 @@ export interface OrgChangedEvent {
   organizationId: string;
   projectId: string | null;
   taskId: string | null;
-  /** Who made the change (so the UI can say "Priya updated this"). */
-  actorId: string;
+  /** Who made the change (so the UI can say "Priya updated this"). Null for automatic changes. */
+  actorId: string | null;
 }
 
 export interface PresenceUser {
