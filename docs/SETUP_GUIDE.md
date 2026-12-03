@@ -37,6 +37,7 @@ File attachments are stored in S3-compatible object storage. The official `minio
 - `docker compose up -d` starts PostgreSQL, Redis **and MinIO**. No extra login is needed to pull the image.
 - The API is at http://localhost:9000 and the web console at http://localhost:9001. Sign in with `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` from your `.env` (defaults are for local development only).
 - The image is **pinned by digest** in `docker-compose.yml`, so everyone runs exactly the build we verified (MinIO `RELEASE.2026-11-23T00-10-37Z`). It has no shell tools such as curl, so the health check uses bash directly.
+- The API connects with the `S3_*` settings in `.env` (see `.env.example`): `S3_ENDPOINT` (http://localhost:9000), `S3_ACCESS_KEY` and `S3_SECRET_KEY` (use your `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` for local development), `S3_BUCKET` (default `worksync-files`, created automatically on start). If `S3_ENDPOINT` is empty the API still runs, but uploading attachments answers "File storage is not configured".
 - MinIO is licensed **AGPLv3**. Running it as a separate service in Docker is fine; if WorkSync is ever distributed commercially, re-check the license terms.
 
 **Updating the image** (do this occasionally for security fixes):
@@ -99,13 +100,13 @@ Postgres runs on 5432, Redis on 6379 and MinIO on 9000 (console 9001, see 2b). T
 npm test
 ```
 
-Unit and component tests for the API and the website. Expected: `Tests: 43 passed` (API) and `Tests  45 passed` (web).
+Unit and component tests for the API and the website. Expected: `Tests: 64 passed` (API) and `Tests  52 passed` (web).
 
 ```powershell
 npm run test:e2e
 ```
 
-End-to-end tests. They automatically create and use a separate database called `worksync_test`, so your real data is never touched. Expected: `Tests: 184 passed`. Docker (Postgres) must be running.
+End-to-end tests. They automatically create and use a separate database called `worksync_test`, so your real data is never touched. Expected: `Tests: 212 passed`. Docker (Postgres **and MinIO**) must be running; attachment tests use a separate bucket, `worksync-test-files`, that is emptied before each run.
 
 ## 3c. Useful commands
 

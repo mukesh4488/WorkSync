@@ -222,6 +222,16 @@ export function useTaskMutations(orgId: string) {
         tasksApi.removeDependency(orgId, id, dependsOnTaskId),
       onSuccess: done,
     }),
+    uploadAttachment: useMutation({
+      mutationFn: ({ id, file }: { id: string; file: File }) =>
+        tasksApi.uploadAttachment(orgId, id, file),
+      onSuccess: done,
+    }),
+    deleteAttachment: useMutation({
+      mutationFn: ({ id, attachmentId }: { id: string; attachmentId: string }) =>
+        tasksApi.deleteAttachment(orgId, id, attachmentId),
+      onSuccess: done,
+    }),
     addComment: useMutation({
       mutationFn: ({ id, body }: { id: string; body: string }) =>
         tasksApi.addComment(orgId, id, body),

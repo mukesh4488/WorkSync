@@ -1,6 +1,6 @@
 import type { LabelDto, TaskPriority, TaskStatus, TaskSummaryDto, UserRef } from '@worksync/shared';
 import { isOverdue } from '@worksync/shared';
-import { CalendarDays, Link2Off, MessageSquare, ListChecks } from 'lucide-react';
+import { CalendarDays, Link2Off, ListChecks, MessageSquare, Paperclip } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import {
@@ -125,6 +125,15 @@ export function TaskMeta({ task }: { task: TaskSummaryDto }) {
         >
           <ListChecks className="size-3.5" aria-hidden />
           {task.subtasksCompleted}/{task.subtaskCount}
+        </span>
+      )}
+      {task.attachmentCount > 0 && (
+        <span
+          className="text-muted-foreground inline-flex items-center gap-1 text-xs"
+          title="Attached files"
+        >
+          <Paperclip className="size-3.5" aria-hidden />
+          {task.attachmentCount}
         </span>
       )}
       {task.commentCount > 0 && (

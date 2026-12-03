@@ -140,6 +140,20 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Decision:** User-typed search text is escaped (`%`, `_`, `\`) before use in a "contains" search. Prisma passes the text to SQL `LIKE` unchanged; without escaping, searching for `%` matched everything (found by an end-to-end test). Queries were already parameterized (no SQL injection); this fixes search correctness.
 
+## ADR-024 — Task attachments: validation, safe delivery and cleanup (2026-12-03)
+
+**Decision:** Files are stored in S3-compatible storage (ADR-012/013); the database keeps metadata only. Rules, all enforced on the server (the web app only gives early, friendly warnings):
+
+1. **Never trust the browser.** The type is detected from the file's first bytes (PNG, JPEG, GIF, WebP, PDF, ZIP/Office, or valid UTF-8 text). The extension must match the detected kind; `.exe`, `.svg`, `.html`, scripts and unknown types are refused (415). Text files are always stored and served as `text/plain`, so a renamed HTML file can never run as a web page.
+2. **Limits:** 10 MB per file, 25 files per task, empty files refused, uploads throttled (30/minute), one file per request.
+3. **Safe names and keys:** the stored key is generated (`org/{orgId}/task/{taskId}/{uuid}`), never built from the user's file name, so path tricks are impossible. Display names have folders, control characters and invisible direction-override characters removed.
+4. **Safe downloads:** only through the API (never a public bucket link), after the membership check, with the organization and task in the lookup (another tenant's id is "not found"). Headers: `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`, `Cache-Control: private, no-store`.
+5. **Permissions:** upload needs `content:write`; delete needs the uploader or `project:manage`; archived projects refuse upload and delete but still allow download.
+6. **Cleanup:** deleting a task, project or organization removes the database rows first (cascade), then deletes the stored files on a best-effort basis. A storage failure never blocks the delete; at worst an orphaned object remains (a periodic cleanup job can be added later). An upload whose database write fails removes its stored object.
+7. **Tests** use a separate bucket (`worksync-test-files`) that is emptied before each run.
+
+**Known limitations:** no malware or virus scanning (planned for the production hardening phase); no per-organization storage quota yet; files pass through the API (10 MB, in memory) instead of direct-to-storage uploads, which is fine at this size.
+
 ## ADR-013 — Object storage: Chainguard's MinIO image (2026-12-02) — Status: RESOLVED
 
 **Problem:** `minio/minio` is no longer on Docker Hub (community images stopped Oct 2025; the upstream project is in maintenance/source-only mode). Compose could not pull it, and we do not want an unvetted third-party rebuild of a storage server (supply-chain risk).

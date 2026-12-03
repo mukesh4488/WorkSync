@@ -5,6 +5,34 @@ const valid = {
   JWT_ACCESS_SECRET: 'a-very-long-random-secret-with-over-32-chars',
 };
 
+describe('storage settings', () => {
+  it('are optional: without S3_ENDPOINT the API runs with attachments disabled', () => {
+    const env = validateEnv(valid);
+    expect(env.S3_ENDPOINT).toBeUndefined();
+    expect(env.S3_BUCKET).toBe('worksync-files');
+    expect(env.S3_FORCE_PATH_STYLE).toBe(true);
+  });
+
+  it('need credentials once an endpoint is given', () => {
+    expect(() => validateEnv({ ...valid, S3_ENDPOINT: 'http://localhost:9000' })).toThrow(
+      /S3_ACCESS_KEY/,
+    );
+    const env = validateEnv({
+      ...valid,
+      S3_ENDPOINT: 'http://localhost:9000',
+      S3_ACCESS_KEY: 'key',
+      S3_SECRET_KEY: 'secret',
+      S3_FORCE_PATH_STYLE: 'false',
+    });
+    expect(env.S3_FORCE_PATH_STYLE).toBe(false);
+  });
+
+  it('reject invalid endpoints and bucket names', () => {
+    expect(() => validateEnv({ ...valid, S3_ENDPOINT: 'not a url' })).toThrow(/S3_ENDPOINT/);
+    expect(() => validateEnv({ ...valid, S3_BUCKET: 'Bad_Bucket!' })).toThrow(/S3_BUCKET/);
+  });
+});
+
 describe('environment validation', () => {
   it('accepts a minimal valid config and applies defaults', () => {
     const env = validateEnv(valid);

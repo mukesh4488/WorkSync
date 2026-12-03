@@ -67,17 +67,18 @@ model User {
   createdAt     DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
 
-  refreshTokens      RefreshToken[]
-  memberships        OrganizationMember[]
-  ownedOrganizations Organization[]       @relation("OrganizationOwner")
-  sentInvitations    Invitation[]         @relation("InvitationSender")
-  createdProjects    Project[]            @relation("ProjectCreator")
-  projectMemberships ProjectMember[]
-  createdTasks       Task[]               @relation("TaskCreator")
-  taskAssignments    TaskAssignee[]
-  taskComments       TaskComment[]
-  taskHistory        TaskHistory[]
-  activities         Activity[]
+  refreshTokens       RefreshToken[]
+  memberships         OrganizationMember[]
+  ownedOrganizations  Organization[]       @relation("OrganizationOwner")
+  sentInvitations     Invitation[]         @relation("InvitationSender")
+  createdProjects     Project[]            @relation("ProjectCreator")
+  projectMemberships  ProjectMember[]
+  createdTasks        Task[]               @relation("TaskCreator")
+  taskAssignments     TaskAssignee[]
+  taskComments        TaskComment[]
+  uploadedAttachments Attachment[]         @relation("AttachmentUploader")
+  taskHistory         TaskHistory[]
+  activities          Activity[]
 
   @@map("users")
 }
@@ -277,16 +278,17 @@ model Task {
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
 
-  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  parent    Task?            @relation("Subtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
-  subtasks  Task[]           @relation("Subtasks")
-  createdBy User             @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  assignees TaskAssignee[]
-  labels    TaskLabel[]
-  blockedBy TaskDependency[] @relation("DependentTask")
-  blocking  TaskDependency[] @relation("BlockerTask")
-  comments  TaskComment[]
-  history   TaskHistory[]
+  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent      Task?            @relation("Subtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  subtasks    Task[]           @relation("Subtasks")
+  createdBy   User             @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  assignees   TaskAssignee[]
+  labels      TaskLabel[]
+  blockedBy   TaskDependency[] @relation("DependentTask")
+  blocking    TaskDependency[] @relation("BlockerTask")
+  comments    TaskComment[]
+  attachments Attachment[]
+  history     TaskHistory[]
 
   @@unique([projectId, number])
   @@index([organizationId, projectId, status, position])
@@ -388,4 +390,26 @@ model Activity {
   @@index([organizationId, createdAt])
   @@index([projectId, createdAt])
   @@map("activities")
+}
+
+// File attached to a task. The file itself lives in object storage (MinIO / S3); this row says
+// who uploaded it, what it is called, and where to find it. `storageKey` never contains the
+// user's file name (it is generated), so a hostile name can never reach the storage layer.
+model Attachment {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  taskId         String   @db.Uuid
+  uploadedById   String   @db.Uuid
+  fileName       String // cleaned display name
+  mimeType       String // decided by the server from the file's content, never trusted from the browser
+  sizeBytes      Int
+  storageKey     String   @unique
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  task       Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedBy User @relation("AttachmentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt])
+  @@index([organizationId])
+  @@map("attachments")
 }

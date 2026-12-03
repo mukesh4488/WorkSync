@@ -21,6 +21,7 @@ import {
 import { AuditService } from '../common/audit/audit.service';
 import type { OrgContext } from '../common/authenticated-request';
 import { escapeLike } from '../common/like';
+import { StorageService } from '../storage/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ActivityService } from './activity.service';
 import { fromDateStr, toDateStr, todayDate } from './mappers';
@@ -53,6 +54,7 @@ export class ProjectsService {
     private readonly prisma: PrismaService,
     private readonly activity: ActivityService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
 
   // ---------------------------------------------------------------- lookups
@@ -370,7 +372,13 @@ export class ProjectsService {
       });
     }
     const taskCount = await this.prisma.task.count({ where: { projectId } });
+    // The database rows vanish with the cascade; remember the stored files so they can be removed too.
+    const storedFiles = await this.prisma.attachment.findMany({
+      where: { task: { projectId } },
+      select: { storageKey: true },
+    });
     await this.prisma.project.delete({ where: { id: projectId } });
+    await this.storage.deleteMany(storedFiles.map((f) => f.storageKey));
     await this.audit.record({
       action: 'project.deleted',
       actorId: ctx.userId,

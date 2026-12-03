@@ -17,6 +17,7 @@ import { PasswordConfirmationService } from '../auth/password-confirmation.servi
 import { AuditService } from '../common/audit/audit.service';
 import type { OrgContext } from '../common/authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
 import { randomSuffix, slugify } from './slug.util';
 
 @Injectable()
@@ -25,6 +26,7 @@ export class OrganizationsService {
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordConfirmationService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
 
   /** Creates an organization, makes the creator its Owner, and adds a default "General" workspace. */
@@ -146,7 +148,14 @@ export class OrganizationsService {
     }
     await this.passwords.confirm(ctx.userId, input.password);
 
+    // Everything in the organization is removed by the database cascade; the uploaded files must be
+    // removed from storage too, so remember them first.
+    const storedFiles = await this.prisma.attachment.findMany({
+      where: { organizationId: org.id },
+      select: { storageKey: true },
+    });
     await this.prisma.organization.delete({ where: { id: org.id } });
+    await this.storage.deleteMany(storedFiles.map((f) => f.storageKey));
     // Recorded after deletion, so the audit row keeps the details in metadata (its org link is cleared).
     await this.audit.record({
       action: 'org.deleted',

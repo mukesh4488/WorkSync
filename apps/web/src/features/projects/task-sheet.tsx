@@ -34,6 +34,7 @@ import { useOrg } from '@/features/organizations/org-context';
 import { useMembers } from '@/features/organizations/use-organizations';
 import { PRIORITY_LABELS, STATUS_LABELS, formatDay, initials, relativeTime } from '@/lib/task-meta';
 import { toastError } from '@/lib/toast-error';
+import { AttachmentsSection } from './attachments-section';
 import { AssigneeStack, LabelChip, StatusBadge } from './task-parts';
 import {
   useLabels,
@@ -667,6 +668,15 @@ function TaskBody({
             </Select>
           )}
         </section>
+
+        <AttachmentsSection
+          orgId={orgId}
+          taskId={task.id}
+          attachments={task.attachments}
+          canWrite={canWrite}
+          isManager={isManager}
+          currentUserId={me.id}
+        />
 
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList>

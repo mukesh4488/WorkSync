@@ -139,6 +139,11 @@ All under `/api/v1/organizations/:orgId`. Non-members get 404; every id is looke
 | `DELETE /tasks/:id`                                                               | `content:write` + creator or `project:manage`  |
 | `GET /tasks/:id/history`, `GET /tasks/:id/comments`                               | any member                                     |
 | `POST /tasks/:id/comments`; `PATCH` own comment; `DELETE` own or `project:manage` | `content:write`                                |
+| `POST /tasks/:id/attachments` (multipart field `file`)                            | `content:write`; 10 MB, 25 per task, 30/min    |
+| `GET /tasks/:id/attachments/:attachmentId/download`                               | any member (also in archived projects)         |
+| `DELETE /tasks/:id/attachments/:attachmentId`                                     | `content:write` + uploader or `project:manage` |
+
+Attachments are stored in S3-compatible storage (`StorageService`); the database row holds only metadata and a generated key. Details and the security rules are in ADR-024.
 
 ## 10. Environments
 

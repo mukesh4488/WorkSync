@@ -27,6 +27,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ActivityService } from '../projects/activity.service';
 import { fromDateStr, toDateStr, toUserRef, todayDate, userRefSelect } from '../projects/mappers';
 import { ProjectsService } from '../projects/projects.service';
+import { StorageService } from '../storage/storage.service';
+import { toAttachmentDto } from './attachments.service';
 import { computePosition, POSITION_GAP } from './position';
 
 const CLOSED: TaskStatus[] = ['COMPLETED', 'CANCELLED'];
@@ -36,7 +38,7 @@ const taskInclude = {
   assignees: { include: { user: { select: userRefSelect } }, orderBy: { assignedAt: 'asc' } },
   labels: { include: { label: true } },
   blockedBy: { include: { dependsOn: { select: { status: true } } } },
-  _count: { select: { subtasks: true, comments: true } },
+  _count: { select: { subtasks: true, comments: true, attachments: true } },
 } satisfies Prisma.TaskInclude;
 type TaskRow = Prisma.TaskGetPayload<{ include: typeof taskInclude }>;
 
@@ -52,6 +54,7 @@ export class TasksService {
     private readonly prisma: PrismaService,
     private readonly projects: ProjectsService,
     private readonly activity: ActivityService,
+    private readonly storage: StorageService,
   ) {}
 
   // ---------------------------------------------------------------- mapping
@@ -81,6 +84,7 @@ export class TasksService {
       subtaskCount: row._count.subtasks,
       subtasksCompleted,
       commentCount: row._count.comments,
+      attachmentCount: row._count.attachments,
       blocked: row.blockedBy.some((d) => !isClosedStatus(d.dependsOn.status)),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
@@ -207,7 +211,7 @@ export class TasksService {
 
   async getDetail(organizationId: string, taskId: string): Promise<TaskDetailDto> {
     const row = await this.findRow(organizationId, taskId);
-    const [subtaskRows, blockingRows, blockedByRows, creator] = await Promise.all([
+    const [subtaskRows, blockingRows, blockedByRows, creator, attachmentRows] = await Promise.all([
       this.prisma.task.findMany({
         where: { parentTaskId: taskId, organizationId },
         orderBy: [{ position: 'asc' }, { number: 'asc' }],
@@ -242,6 +246,11 @@ export class TasksService {
         },
       }),
       this.prisma.user.findUniqueOrThrow({ where: { id: row.createdById }, select: userRefSelect }),
+      this.prisma.attachment.findMany({
+        where: { taskId, organizationId },
+        orderBy: { createdAt: 'asc' },
+        include: { uploadedBy: { select: userRefSelect } },
+      }),
     ]);
     const ref = (t: {
       id: string;
@@ -263,6 +272,7 @@ export class TasksService {
       subtasks: await this.summaries(subtaskRows),
       blockedBy: blockedByRows.map((d) => ref(d.dependsOn)),
       blocking: blockingRows.map((d) => ref(d.task)),
+      attachments: attachmentRows.map(toAttachmentDto),
     };
   }
 
@@ -531,6 +541,12 @@ export class TasksService {
     ) {
       throw new ForbiddenException('Only the task’s creator or a project manager can delete it');
     }
+    // Remember the stored files of this task and its subtasks; the database rows disappear with
+    // the cascade, so the files must be removed from storage afterwards or they would be orphaned.
+    const storedFiles = await this.prisma.attachment.findMany({
+      where: { OR: [{ taskId: task.id }, { task: { parentTaskId: task.id } }] },
+      select: { storageKey: true },
+    });
     await this.prisma.$transaction(async (tx) => {
       await tx.task.delete({ where: { id: task.id } }); // also deletes its subtasks, comments and history
       await this.activity.record(
@@ -550,6 +566,7 @@ export class TasksService {
         tx,
       );
     });
+    await this.storage.deleteMany(storedFiles.map((f) => f.storageKey));
   }
 
   // ------------------------------------------------- assignees and labels

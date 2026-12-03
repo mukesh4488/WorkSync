@@ -22,6 +22,7 @@ const task = (id: string, status: TaskStatus, position: number): TaskSummaryDto 
   subtaskCount: 0,
   subtasksCompleted: 0,
   commentCount: 0,
+  attachmentCount: 0,
   blocked: false,
   createdAt: '',
   updatedAt: '',

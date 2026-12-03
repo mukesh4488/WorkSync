@@ -51,11 +51,14 @@ function buildHeaders(hasBody: boolean): HeadersInit {
 }
 
 async function send(method: string, path: string, body?: unknown): Promise<Response> {
+  // File uploads send a FormData body: the browser must set the Content-Type itself (it adds the
+  // multipart boundary), so we must not set "application/json" for those.
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
   return fetch(`${API_BASE}${path}`, {
     method,
     credentials: 'include',
-    headers: buildHeaders(body !== undefined),
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: buildHeaders(body !== undefined && !isForm),
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   });
 }
 
@@ -115,8 +118,21 @@ export async function apiRequest<T>(method: string, path: string, body?: unknown
   return (await res.json()) as T;
 }
 
+/** Downloads a file as a Blob (with the same silent session refresh as every other request). */
+export async function apiDownload(path: string): Promise<Blob> {
+  let res = await send('GET', path);
+  if (res.status === 401) {
+    if (await refreshSession()) res = await send('GET', path);
+    if (res.status === 401) onSessionExpired?.();
+  }
+  if (!res.ok) throw await toApiError(res);
+  return res.blob();
+}
+
 export const api = {
   get: <T>(path: string) => apiRequest<T>('GET', path),
+  /** Upload files: pass a FormData (the file goes in a field named "file"). */
+  upload: <T>(path: string, form: FormData) => apiRequest<T>('POST', path, form),
   post: <T>(path: string, body?: unknown) => apiRequest<T>('POST', path, body ?? {}),
   patch: <T>(path: string, body: unknown) => apiRequest<T>('PATCH', path, body),
   put: <T>(path: string, body: unknown) => apiRequest<T>('PUT', path, body),

@@ -36,6 +36,10 @@ export function describeActivity(item: ActivityDto): string {
       return `assigned ${task}`;
     case 'task.deleted':
       return `deleted ${task}`;
+    case 'attachment.added':
+      return `attached ${s(m.fileName) ? `“${s(m.fileName)}”` : 'a file'} to ${task}`;
+    case 'attachment.removed':
+      return `removed ${s(m.fileName) ? `“${s(m.fileName)}”` : 'a file'} from ${task}`;
     case 'comment.added':
       return `commented on ${task}`;
     default:

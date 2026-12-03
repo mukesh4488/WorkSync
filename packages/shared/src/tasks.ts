@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { TaskPriority, TaskStatus } from './enums';
+import type { AttachmentDto } from './attachments';
 import type { LabelDto, UserRef } from './projects';
 
 // ----------------------------------------------------------------- Requests
@@ -134,6 +135,7 @@ export interface TaskSummaryDto {
   subtaskCount: number;
   subtasksCompleted: number;
   commentCount: number;
+  attachmentCount: number;
   /** True when at least one task it depends on is not finished yet. */
   blocked: boolean;
   createdAt: string;
@@ -152,6 +154,7 @@ export interface TaskDetailDto extends TaskSummaryDto {
   createdBy: UserRef;
   subtasks: TaskSummaryDto[];
   blockedBy: TaskRef[];
+  attachments: AttachmentDto[];
   blocking: TaskRef[];
 }
 

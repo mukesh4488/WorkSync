@@ -1,6 +1,7 @@
 import type {
   ActivityDto,
   AddDependencyInput,
+  AttachmentDto,
   CommentDto,
   CreateLabelInput,
   CreateProjectInput,
@@ -19,7 +20,7 @@ import type {
   UpdateProjectInput,
   UpdateTaskInput,
 } from '@worksync/shared';
-import { api } from '@/lib/api';
+import { api, apiDownload } from '@/lib/api';
 
 /** Builds "?a=1&b=2" from an object, skipping empty values. */
 export function toQuery(
@@ -141,6 +142,21 @@ export const tasksApi = {
     ).task,
   history: async (orgId: string, taskId: string) =>
     (await api.get<{ history: TaskHistoryDto[] }>(`${o(orgId)}/tasks/${taskId}/history`)).history,
+
+  uploadAttachment: async (orgId: string, taskId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return (
+      await api.upload<{ attachment: AttachmentDto }>(
+        `${o(orgId)}/tasks/${taskId}/attachments`,
+        form,
+      )
+    ).attachment;
+  },
+  downloadAttachment: (orgId: string, taskId: string, attachmentId: string) =>
+    apiDownload(`${o(orgId)}/tasks/${taskId}/attachments/${attachmentId}/download`),
+  deleteAttachment: (orgId: string, taskId: string, attachmentId: string) =>
+    api.delete<void>(`${o(orgId)}/tasks/${taskId}/attachments/${attachmentId}`),
 
   comments: async (orgId: string, taskId: string) =>
     (await api.get<{ comments: CommentDto[] }>(`${o(orgId)}/tasks/${taskId}/comments`)).comments,

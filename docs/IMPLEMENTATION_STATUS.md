@@ -1,12 +1,12 @@
 # WorkSync — Implementation Status
 
-_Last updated: 2026-12-02_
+_Last updated: 2026-12-03_
 
 Rule: a feature moves to **Completed** only after it has been tested.
 
 ## Current phase
 
-**Phase 5 — Projects and tasks: implemented and tested, EXCEPT file attachments (deferred, see below). Awaiting owner review.**
+**Phase 5 — Projects and tasks, including file attachments: implemented and tested. Awaiting owner review.** (Attachments are not committed yet.)
 
 ## Completed features (tested)
 
@@ -33,18 +33,26 @@ _Backend (`/api/v1/organizations/:orgId/…`):_
 
 _Frontend:_ projects list; project views Overview, Board (mouse and keyboard drag and drop, optimistic updates with rollback), List, Calendar, Activity, Settings; task panel (deep-linkable via `?task=<id>`); My Tasks; real global search; filters stored in the address bar; read-only presentation for Viewers and archived projects.
 
+**Phase 5 — file attachments** (ADR-024)
+
+_Database:_ migration `add_attachments` (additive): `attachments` table.
+
+_Backend:_ upload, download and delete on tasks. 10 MB and 25-per-task limits; file type detected from the bytes with extension matching; SVG/HTML/executables refused; sanitized names and generated storage keys; downloads only through the API with `attachment`, `nosniff`, sandbox CSP and no-store headers; uploader-or-manager delete; archived projects read-only except download; stored files removed when a task, project or organization is deleted; activity feed entries; the API starts without storage configured (uploads answer 503).
+
+_Frontend:_ Attachments section in the task panel (file picker and drag and drop, early size/type warnings, download under the real name, delete with confirmation), paperclip count on cards.
+
 ## In progress
 
 Nothing.
 
 ## Deferred / not done in Phase 5
 
-- **File attachments** — storage is ready (MinIO verified) but uploads are not built. Needs size/type limits, content sniffing, safe filenames, authorised downloads with `nosniff`, cleanup of stored files when tasks/projects/organizations are deleted, tests and UI. Planned as the next slice.
 - **Real-time board updates** — the board refreshes after actions and when the window regains focus; live updates for other users arrive with Socket.IO in Phase 6.
 - **Mentions and notifications** for comments/assignments — Phases 7 and 11.
 
 ## Known bugs / limitations
 
+- Attachments: no malware scanning, no storage quota per organization, no image thumbnails/preview (files download only); an interrupted delete can leave an orphaned stored file (harmless, unreachable).
 - Invitation links must be shared by hand; emails are not verified (Phase 11).
 - Rate limiter is in-memory — move to Redis before multiple API instances (ADR-015).
 - The board loads up to 200 tasks per project view; beyond that it says so and asks to filter.
@@ -56,16 +64,18 @@ Nothing.
 - npm audit: 3 "high" findings in `effect`, reachable only via the Prisma CLI config loader (dev tooling).
 - No Swagger/OpenAPI docs yet (Phase 16).
 
-## Tests (run 2026-12-02)
+## Tests (run 2026-12-03)
 
 | Suite                              | Command            | Result                      |
 | ---------------------------------- | ------------------ | --------------------------- |
-| API unit (9 suites)                | `npm test`         | **43 passed**               |
-| Web unit/component (9 files)       | `npm test`         | **45 passed**               |
-| API end-to-end (6 suites, test DB) | `npm run test:e2e` | **184 passed**              |
+| API unit (10 suites)               | `npm test`         | **64 passed**               |
+| Web unit/component (10 files)      | `npm test`         | **52 passed**               |
+| API end-to-end (7 suites, test DB) | `npm run test:e2e` | **212 passed**              |
 | Lint, format, type-check, build    | `npm run lint` etc | pass (all three workspaces) |
 
 **Phase 5 end-to-end coverage (86 tests):** project permissions, key rules, statistics from real tasks, archive/delete safeguards, **14 outsider probes per area** (projects and tasks), cross-organization access through your own URL, concurrent task numbering, Kanban moves including **45 insertions forcing renumbering**, dependency cycle detection (direct and indirect), filters/search/sort/pagination, comments permissions, archived read-only behavior.
+
+**Attachments coverage:** 28 end-to-end tests against real MinIO (round trip byte-for-byte, disguised files, oversized/empty/too many, traversal names, outsider and cross-organization probes, viewer and permission rules, archived projects, stored-file cleanup on task/project/organization delete); 18 file-validation unit tests (checked by deliberately breaking the code: 7 tests failed as they should); 7 web tests.
 
 **Bugs found by testing and fixed during Phase 5:**
 
@@ -74,9 +84,11 @@ Nothing.
 3. _State copied from props inside effects_ (5 lint errors from React's rules) — rewritten with the recommended pattern.
 4. A test of mine assumed 400 where the server correctly answers 403 (permissions are checked before validation).
 5. shadcn CLI again added the stray `cn` package — removed (ADR-017).
+6. _A Linux program file was accepted as a text file_ (its header bytes were valid text) — text detection now rejects binary control characters.
+7. _Invisible characters typed literally in a source file_ were flagged by the linter — replaced with `\u` escapes.
 
 **Manual browser check (2026-12-02), all worked:** projects list with real progress; Board with real drag and drop (server positions verified after each drop); task panel (status change, comment, History tab); a comment containing `<script>` and `<img onerror>` showed as literal text and nothing executed; List view with live search (`?q=` in the address); Calendar with overdue highlighting; dashboard numbers; global search with Enter opening the task and its "Blocked: waiting on PT-1" note.
 
 ## Next development task
 
-Either (a) the **attachments slice**, or (b) **Phase 6 — real-time collaboration** (Socket.IO, presence, live board updates, then Yjs/Tiptap documents). Recommended: attachments first, since it completes Phase 5's scope.
+**Phase 6 — real-time collaboration** (Socket.IO, presence, live board updates, then Yjs/Tiptap documents).
