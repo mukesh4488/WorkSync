@@ -26,6 +26,8 @@ import { OverviewPage } from '@/features/projects/overview-page';
 import { ProjectLayout } from '@/features/projects/project-layout';
 import { ProjectSettingsPage } from '@/features/projects/project-settings-page';
 import { ProjectsPage } from '@/features/projects/projects-page';
+import { SprintPage } from '@/features/sprints/sprint-page';
+import { SprintsPage } from '@/features/sprints/sprints-page';
 import { ProfilePage } from '@/features/settings/profile-page';
 import { SettingsLayout } from '@/features/settings/settings-layout';
 import { LandingPage } from '@/pages/landing-page';
@@ -109,6 +111,8 @@ export const router = createBrowserRouter([
                   { path: 'settings', element: <ProjectSettingsPage /> },
                 ],
               },
+              { path: 'sprints', element: <SprintsPage /> },
+              { path: 'sprints/:sprintId', element: <SprintPage /> },
               ...plannedRoutes,
               {
                 path: 'settings',

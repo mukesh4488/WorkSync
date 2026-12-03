@@ -118,6 +118,11 @@ export function TaskMeta({ task }: { task: TaskSummaryDto }) {
           <Link2Off className="size-3.5" aria-hidden /> Blocked
         </span>
       )}
+      {task.estimate !== null && (
+        <span className="text-muted-foreground text-xs" title="Story points">
+          {task.estimate} pts
+        </span>
+      )}
       {task.subtaskCount > 0 && (
         <span
           className="text-muted-foreground inline-flex items-center gap-1 text-xs"

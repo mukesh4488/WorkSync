@@ -15,6 +15,8 @@ const task = (id: string, status: TaskStatus, position: number): TaskSummaryDto 
   priority: 'MEDIUM',
   dueDate: null,
   completedAt: null,
+  estimate: null,
+  sprint: null,
   position,
   parentTaskId: null,
   assignees: [],

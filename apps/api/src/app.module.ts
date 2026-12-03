@@ -11,6 +11,7 @@ import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { AuditModule } from './common/audit/audit.service';
 import { CsrfGuard } from './common/csrf.guard';
 import { DocumentsModule } from './documents/documents.module';
+import { SprintsModule } from './sprints/sprints.module';
 import { Env, validateEnv } from './config/env';
 import { HealthController } from './health/health.controller';
 import { OrganizationsModule } from './organizations/organizations.module';
@@ -69,6 +70,7 @@ import { UsersModule } from './users/users.module';
     TasksModule,
     DocumentsModule,
     ChatModule,
+    SprintsModule,
     RealtimeModule,
   ],
   controllers: [HealthController],

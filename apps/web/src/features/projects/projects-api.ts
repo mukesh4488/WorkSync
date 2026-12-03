@@ -50,6 +50,10 @@ export type TaskFilters = {
   limit?: number;
   page?: number;
   projectId?: string;
+  /** only tasks of this workspace's projects */
+  workspaceId?: string;
+  /** a sprint id, or "none" for the backlog (tasks in no open sprint) */
+  sprintId?: string;
 };
 
 const o = (orgId: string) => `/organizations/${orgId}`;

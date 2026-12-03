@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ActiveSprintCard } from '@/features/sprints/active-sprint-card';
 import { useOrgStats } from '@/features/projects/use-projects';
 import { ROLE_LABELS } from '@/lib/role-labels';
 import { useOrg } from './org-context';
@@ -91,6 +92,8 @@ export function OrgDashboardPage() {
           to={`${basePath}/settings/members`}
         />
       </div>
+
+      <ActiveSprintCard orgId={org.id} basePath={basePath} workspaceId={current?.id} />
 
       <Card className="mt-4">
         <CardHeader>

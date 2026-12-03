@@ -30,6 +30,7 @@ Size: S small · M medium · L large · XL very large.
 
 - **Phase 6** shipped live updates, presence, shared documents and version history. **Per-document permissions and document comments were deferred**, then completed right after Phase 7 (ADR-028).
 - **Phase 7** delivers public and private channels, direct messages between two people, threads, typing indicators, online status, paginated history, unread counts and the privacy tests. **Not in Phase 7:** message file attachments, group conversations of more than two people in a direct message, searching message text, emoji reactions. Mentions are saved with the message; **sending notifications about them is Phase 11.**
+- **Phase 8** delivers workspace-level sprints (one active per workspace), planning from a backlog, a sprint board, stats, burndown, completion with carry-over, frozen reports, history and velocity (ADR-029). **Capacity and workload were deliberately deferred** and can be scheduled later; the design is in `DATABASE_DESIGN.md`.
 - Phase numbers in every document follow this table.
 
 ## Risk-driven ordering notes

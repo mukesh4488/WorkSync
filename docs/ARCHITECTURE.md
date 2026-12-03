@@ -190,6 +190,27 @@ All under `/api/v1/organizations/:orgId`. Non-members of the organization get 40
 
 Attachments are stored in S3-compatible storage (`StorageService`); the database row holds only metadata and a generated key. Details and the security rules are in ADR-024.
 
+### 9f. Sprint API (Phase 8, built; see ADR-029)
+
+All routes are under `/organizations/:orgId/sprints`. Reading needs only membership; every write needs `sprint:manage` (Project Manager, Admin, Owner). Outsiders and other tenants get 404.
+
+| Route                                                       | What it does                                                                                                                                       |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /` (`?workspaceId&status`) · `GET /:id`                | List / read sprints with live task counts and progress                                                                                             |
+| `POST /` · `PATCH /:id` · `DELETE /:id`                     | Create, change (not when completed), delete (planned only; tasks are never deleted)                                                                |
+| `POST /:id/start`                                           | Planned → active. One active sprint per workspace, enforced by the database, so two simultaneous starts give one 200 and one 409                   |
+| `POST /:id/tasks` `{taskIds}` · `DELETE /:id/tasks/:taskId` | Plan: link/unlink tasks. Status is never changed. Same workspace only, no subtasks, no archived projects, one open sprint per task (409 otherwise) |
+
+| `POST /:id/complete` `{carryOverTo}` | Active → completed in ONE transaction. The sprint row is locked, each task gets an outcome (finished = DONE; unfinished = CARRIED_OVER into the chosen planned sprint of the same workspace, or DROPPED back to the backlog when `carryOverTo` is null; cancelled = DROPPED), the frozen report is written, and history entries are added. Simultaneous completions: one 200, the rest 409 |
+| `GET /:id/stats` | Live numbers for an open sprint (by status, points, overdue, days, burndown); for a completed sprint they come from the frozen report |
+| `GET /:id/report` | The frozen report (409 until completed) |
+| `GET /:id/history` | Append-only history, newest first |
+| `GET /velocity` (`?workspaceId`) | Last 10 completed sprints, oldest first |
+
+The burndown is rebuilt day by day from the sprint's add/remove history and the tasks' status history, so it stays correct when tasks are added, removed, reopened or cancelled mid-sprint. Days that have not happened yet only carry the ideal line.
+
+Task API additions: `estimate` (0..100 story points, nullable) on create/update (changes go to task history), `sprint {id,name}` on every task summary, and the list filters `sprintId` (`none` = backlog) and `workspaceId`.
+
 ## 10. Environments
 
 Local: apps run on the host (`npm run dev`); Postgres, Redis, MinIO run in Docker Compose. Production: all apps containerised; migrations run as a separate step; health endpoints `/health` on each service.

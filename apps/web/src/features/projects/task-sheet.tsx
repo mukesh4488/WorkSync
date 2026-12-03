@@ -1,5 +1,6 @@
 import {
   Permission,
+  TASK_ESTIMATE_MAX,
   roleHasPermission,
   TASK_PRIORITIES,
   TASK_STATUSES,
@@ -11,6 +12,7 @@ import {
 } from '@worksync/shared';
 import { Link2, Loader2, Trash2, UserPlus, Tag, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/ui-extra/confirm-dialog';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -69,6 +71,8 @@ export function describeHistory(h: TaskHistoryDto): string {
       return `renamed the task from “${h.oldValue}” to “${h.newValue}”`;
     case 'description':
       return 'updated the description';
+    case 'estimate':
+      return h.newValue ? `set the estimate to ${h.newValue} points` : 'removed the estimate';
     case 'dueDate':
       return h.newValue ? `set the due date to ${formatDay(h.newValue)}` : 'removed the due date';
     case 'assignees':
@@ -264,6 +268,45 @@ function CommentsPanel({
 
 // ------------------------------------------------------------- the main panel
 
+/** Story points. Saved when the field loses focus or Enter is pressed. */
+function EstimateField({
+  value,
+  disabled,
+  onSave,
+}: {
+  value: number | null;
+  disabled: boolean;
+  onSave: (value: number | null) => void;
+}) {
+  const [text, setText] = useState(value === null ? '' : String(value));
+  function commit() {
+    const trimmed = text.trim();
+    const next = trimmed === '' ? null : Number(trimmed);
+    if (next !== null && (!Number.isInteger(next) || next < 0 || next > TASK_ESTIMATE_MAX)) {
+      toast.error(`Use a whole number from 0 to ${TASK_ESTIMATE_MAX}.`);
+      setText(value === null ? '' : String(value));
+      return;
+    }
+    if (next !== value) onSave(next);
+  }
+  return (
+    <Input
+      type="number"
+      inputMode="numeric"
+      min={0}
+      max={TASK_ESTIMATE_MAX}
+      value={text}
+      disabled={disabled}
+      aria-label="Estimate in story points"
+      placeholder="Not estimated"
+      className="w-44"
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+    />
+  );
+}
+
 function TaskBody({
   task,
   onOpen,
@@ -273,7 +316,7 @@ function TaskBody({
   onOpen: (id: string | null) => void;
   onClose: () => void;
 }) {
-  const { org, role } = useOrg();
+  const { org, role, basePath } = useOrg();
   const me = useUser();
   const orgId = org.id;
   const { data: project } = useProject(orgId, task.projectId);
@@ -426,6 +469,26 @@ function TaskBody({
                 </Button>
               )}
             </div>
+          </Field>
+          <Field label="Estimate">
+            <EstimateField
+              key={task.estimate ?? 'none'}
+              value={task.estimate}
+              disabled={!canWrite}
+              onSave={(estimate) => save({ id: task.id, estimate })}
+            />
+          </Field>
+          <Field label="Sprint">
+            {task.sprint ? (
+              <Link
+                to={`${basePath}/sprints/${task.sprint.id}`}
+                className="text-primary text-sm underline-offset-4 hover:underline"
+              >
+                {task.sprint.name}
+              </Link>
+            ) : (
+              <span className="text-muted-foreground text-sm">Not in a sprint</span>
+            )}
           </Field>
           <Field label="Assignees">
             <div className="flex flex-wrap items-center gap-2">

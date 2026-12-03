@@ -101,10 +101,13 @@ Notation: `*` = required, `?` = optional, `UQ` = unique, `IX` = index, `FK→X (
 
 ### Sprints
 
-**Sprint** — id, organizationId*, workspaceId* FK (Cascade), name*, goal?, startDate*, endDate*, status* enum(PLANNED, ACTIVE, COMPLETED), completedAt?, createdAt. CHECK endDate > startDate. IX(workspaceId, status).
-**SprintTask** — sprintId, taskId, addedAt, PK(sprintId, taskId). A task may be in one ACTIVE sprint at a time (service rule).
-**SprintCapacity** — sprintId, userId, capacityPoints (or hours), PK(sprintId, userId). Used for workload/capacity.
-_(Task also gets optional `estimate` int for workload maths — added in Phase 8 migration.)_
+_Phase 8, migration `add_sprints` **applied** (additive: three new tables, three enums, and on `tasks` only one nullable column and one index). See ADR-029._
+
+**Sprint** (built) — id, organizationId*, workspaceId* FK (Cascade), name*, nameKey* (lower-cased; UQ(workspaceId, nameKey)), goal?, startDate*, endDate* (SQL dates), status* enum(PLANNED, ACTIVE, COMPLETED), startedAt?, completedAt?, `report` JSON? (written once at completion), createdById* FK (Restrict), createdAt, updatedAt. UQ(id, organizationId) for the composite keys. Rules in the database: CHECK endDate >= startDate; CHECK status matches startedAt/completedAt/report; partial unique index = one ACTIVE sprint per workspace; a trigger refuses any UPDATE of a COMPLETED sprint.
+**SprintTask** (built) — PK(sprintId, taskId), organizationId*, isOpen* (default true), outcome? enum(DONE, CARRIED_OVER, DROPPED), addedById* FK (Restrict), addedAt. Composite FKs (sprintId, organizationId) → sprints and (taskId, organizationId) → tasks (both Cascade) make a cross-organization link impossible. Partial unique index on taskId WHERE isOpen = a task is in at most one open sprint. CHECK: open rows have no outcome, closed rows always have one. A trigger checks on insert that the sprint is not completed, the task's project is in the sprint's workspace, and the task is not a subtask; another stops any change to a closed row.
+**SprintEvent** (built) — id, organizationId*, sprintId* (composite FK, Cascade), type enum(CREATED, STARTED, COMPLETED, TASK_ADDED, TASK_REMOVED, TASK_CARRIED_OVER), taskId? (**no foreign key on purpose**, so history outlives the task), actorId? FK (SetNull), metadata JSON? (task key, title, size at that moment), createdAt. IX(sprintId, createdAt). A trigger makes it append-only.
+**SprintCapacity** (designed, deferred to a later phase) — sprintId, userId, capacityPoints, PK(sprintId, userId).
+**Task.estimate** (built) — nullable integer, CHECK 0 to 100 (story points). `tasks` also gets UQ(id, organizationId) only so the composite key above can point at it.
 
 ### Documents
 

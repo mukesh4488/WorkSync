@@ -86,6 +86,11 @@ model User {
   documentGrantsGiven DocumentPermission[] @relation("GrantedBy")
   documentComments    DocumentComment[]
 
+  // Sprints (Phase 8)
+  createdSprints   Sprint[]      @relation("SprintCreator")
+  sprintTasksAdded SprintTask[]  @relation("SprintTaskAdder")
+  sprintEvents     SprintEvent[] @relation("SprintEventActor")
+
   // Team communication (Phase 7)
   createdChannels    Channel[]        @relation("ChannelCreator")
   channelMemberships ChannelMember[]
@@ -134,8 +139,11 @@ model Organization {
   projects    Project[]
   activities  Activity[]
 
-  documents Document[]
-  channels  Channel[]
+  documents    Document[]
+  channels     Channel[]
+  sprints      Sprint[]
+  sprintTasks  SprintTask[]
+  sprintEvents SprintEvent[]
 
   @@index([ownerId])
   @@map("organizations")
@@ -190,6 +198,7 @@ model Workspace {
 
   documents Document[]
   channels  Channel[]
+  sprints   Sprint[]
 
   @@unique([organizationId, slug])
   @@map("workspaces")
@@ -293,6 +302,7 @@ model Task {
   dueDate        DateTime?    @db.Date
   completedAt    DateTime?    @db.Timestamptz(3)
   position       Float // order inside its Kanban column (smaller = higher)
+  estimate       Int? // size in story points (0 to 100); empty = not estimated
   parentTaskId   String?      @db.Uuid
   createdById    String       @db.Uuid
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)
@@ -309,8 +319,10 @@ model Task {
   comments    TaskComment[]
   attachments Attachment[]
   history     TaskHistory[]
+  sprintTasks SprintTask[]
 
   @@unique([projectId, number])
+  @@unique([id, organizationId]) // lets sprint_tasks prove it points at a task of the same organization
   @@index([organizationId, projectId, status, position])
   @@index([projectId, dueDate])
   @@index([organizationId, dueDate])
@@ -518,6 +530,106 @@ model DocumentComment {
 
   @@index([documentId, createdAt])
   @@map("document_comments")
+}
+
+// ------------------------------------------------------------------------------------------------
+// Sprints (Phase 8). Rules: ADR-029 in docs/DECISIONS.md.
+// ------------------------------------------------------------------------------------------------
+
+enum SprintStatus {
+  PLANNED // being planned; tasks can be added and removed freely
+  ACTIVE // running; at most one per workspace
+  COMPLETED // finished; read only; its report is frozen
+}
+
+enum SprintTaskOutcome {
+  DONE // finished (completed) when the sprint ended
+  CARRIED_OVER // not finished; moved on to the next sprint
+  DROPPED // not finished; sent back to the backlog
+}
+
+enum SprintEventType {
+  CREATED
+  STARTED
+  COMPLETED
+  TASK_ADDED
+  TASK_REMOVED
+  TASK_CARRIED_OVER
+}
+
+/// A time-boxed plan for a workspace. It holds links to real tasks (it never copies them), so
+/// every number is calculated from the tasks themselves.
+model Sprint {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  workspaceId    String       @db.Uuid
+  name           String
+  nameKey        String // lower-cased name; unique per workspace
+  goal           String?
+  startDate      DateTime     @db.Date
+  endDate        DateTime     @db.Date
+  status         SprintStatus @default(PLANNED)
+  startedAt      DateTime?    @db.Timestamptz(3)
+  completedAt    DateTime?    @db.Timestamptz(3)
+  /// Written once when the sprint is completed and never changed afterwards (see ADR-029).
+  report         Json?
+  createdById    String       @db.Uuid
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy    User          @relation("SprintCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  tasks        SprintTask[]
+  events       SprintEvent[]
+
+  @@unique([id, organizationId]) // for the composite foreign keys below
+  @@unique([workspaceId, nameKey])
+  @@index([organizationId, workspaceId, status])
+  @@map("sprints")
+}
+
+/// A task's place in a sprint. While the sprint is not completed, `isOpen` is true and a task can
+/// have only ONE open row (partial unique index in the migration). When the sprint is completed
+/// every row is closed and gets an outcome, which keeps the sprint's history.
+model SprintTask {
+  sprintId       String             @db.Uuid
+  taskId         String             @db.Uuid
+  organizationId String             @db.Uuid
+  isOpen         Boolean            @default(true)
+  outcome        SprintTaskOutcome?
+  addedById      String             @db.Uuid
+  addedAt        DateTime           @default(now()) @db.Timestamptz(3)
+
+  sprint       Sprint       @relation(fields: [sprintId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  task         Task         @relation(fields: [taskId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  addedBy      User         @relation("SprintTaskAdder", fields: [addedById], references: [id], onDelete: Restrict)
+
+  @@id([sprintId, taskId])
+  @@index([taskId])
+  @@index([sprintId, isOpen])
+  @@map("sprint_tasks")
+}
+
+/// Append-only history of a sprint. `taskId` is deliberately NOT a foreign key: the history must
+/// survive even when the task is later deleted. It is never edited.
+model SprintEvent {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @db.Uuid
+  sprintId       String          @db.Uuid
+  type           SprintEventType
+  taskId         String?         @db.Uuid
+  actorId        String?         @db.Uuid
+  metadata       Json? // for task events: the task's key, title, estimate and status at that moment
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+
+  sprint       Sprint       @relation(fields: [sprintId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor        User?        @relation("SprintEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([sprintId, createdAt])
+  @@map("sprint_events")
 }
 
 // ------------------------------------------------------------------------------------------------

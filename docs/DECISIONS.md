@@ -140,6 +140,28 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Decision:** User-typed search text is escaped (`%`, `_`, `\`) before use in a "contains" search. Prisma passes the text to SQL `LIKE` unchanged; without escaping, searching for `%` matched everything (found by an end-to-end test). Queries were already parameterized (no SQL injection); this fixes search correctness.
 
+## ADR-029 — Sprints: workspace-level plans over real tasks, history that cannot be rewritten (2026-12-03)
+
+**Decision:** A **sprint** is a time-boxed plan that belongs to a **workspace** and can hold tasks from **any project in that workspace**. There is no "team" table in WorkSync; the workspace is the team's container, and the project member lists only say who works on a project.
+
+**A sprint links to tasks, it never copies them.** Every number (done, remaining, overdue, progress) is calculated from the real tasks, so when someone moves a card on any board the sprint is already right. Nothing has to be kept in sync. Adding a task to a sprint **does not change the task's status** (a task marked Backlog stays Backlog; the sprint board shows it in its own column). Only top-level tasks are added; subtasks follow their parent.
+
+**Lifecycle:** `PLANNED → ACTIVE → COMPLETED`, nothing else. Only **one sprint per workspace can be active**. Only planned sprints can be deleted; completed ones are history. Completing a sprint says explicitly what happens to unfinished tasks: carried to a planned sprint of the same workspace, or returned to the backlog ("backlog" here means tasks that are in no open sprint; it is not the same word as the task status Backlog).
+
+**Rules the database itself enforces** (so a bug or two people clicking at once cannot break them): one active sprint per workspace; a task in at most one open sprint (a task can sit in many _completed_ sprints, which is how carry-over history stays); the task and the sprint belong to the same organization (composite foreign keys) and the same workspace; subtasks are refused; end date not before start date; status always matches its timestamps and report; an open sprint entry has no outcome and a finished one always has one; history entries are never edited.
+
+**Frozen reports.** When a sprint is completed, one report (what was planned, finished, carried over, per person, the burndown, and the list of tasks with their key, title, size and outcome) is written into the sprint and **the database then refuses any change to that sprint or its finished entries**. Later edits, reopened tasks or deleted tasks cannot rewrite a past sprint. The history log (`sprint_events`) keeps the task id without a foreign key on purpose, so it survives the task being deleted.
+
+**Who can do what:** only people with `sprint:manage` (Project Manager, Admin, Owner) create, edit, start, complete or delete sprints and plan which tasks go in. Everyone with read access can see sprints and their numbers. Moving a task on the sprint board uses the normal task rules (anyone who can edit tasks). Viewers can only read. Another organization's sprint is "not found".
+
+**Sprint board.** The board reuses the task statuses. Task order inside a column is stored per project, and a sprint can mix projects, so the sprint board changes **status only** and sorts cards by priority and number; it does not offer free ordering inside a column.
+
+**Dates** are calendar dates (like task due dates) and "today" is the server's UTC date, the same as everywhere else in the app.
+
+**Live updates** need nothing new: every change under the organization already sends the "something changed" hint (ADR-025), and sprint data is re-read through the permission-checked API.
+
+**Deferred:** sprint capacity and workload per person (designed in `DATABASE_DESIGN.md`, not built; to be scheduled later). `Task.estimate` (story points, 0 to 100) is built now because progress and burndown use it when tasks are estimated.
+
 ## ADR-028 — Document sharing and comments: one access rule, "restricted" documents (2026-12-03)
 
 **Decision:** A document is either **open** (today's behaviour: every organization member reads it, everyone except Viewers edits and comments) or **restricted**. A restricted document can be seen only by its **author**, by **organization Owners and Admins**, and by **people it was shared with**. Each shared person gets one level: **View**, **Comment** or **Edit**. Comments are a flat thread on the whole document (no text anchors yet), plain text, up to 2000 characters, with edit, delete and "resolved".

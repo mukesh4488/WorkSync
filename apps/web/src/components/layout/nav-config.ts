@@ -53,10 +53,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Sprints',
     to: '/sprints',
     icon: CalendarRange,
-    status: 'planned',
-    phase: 8,
-    summary: 'Plan sprints and balance team workload.',
-    planned: ['Sprint planning and goals', 'Capacity and workload', 'Progress tracking'],
+    status: 'ready',
   },
   {
     label: 'Automations',

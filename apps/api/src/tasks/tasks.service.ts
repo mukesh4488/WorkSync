@@ -39,6 +39,11 @@ const taskInclude = {
   labels: { include: { label: true } },
   blockedBy: { include: { dependsOn: { select: { status: true } } } },
   _count: { select: { subtasks: true, comments: true, attachments: true } },
+  // The one open (planned/active) sprint the task is in. The DB allows at most one.
+  sprintTasks: {
+    where: { isOpen: true },
+    select: { sprint: { select: { id: true, name: true } } },
+  },
 } satisfies Prisma.TaskInclude;
 type TaskRow = Prisma.TaskGetPayload<{ include: typeof taskInclude }>;
 
@@ -72,6 +77,8 @@ export class TasksService {
       priority: row.priority,
       dueDate: toDateStr(row.dueDate),
       completedAt: row.completedAt?.toISOString() ?? null,
+      estimate: row.estimate,
+      sprint: row.sprintTasks[0]?.sprint ?? null,
       position: row.position,
       parentTaskId: row.parentTaskId,
       assignees: row.assignees.map((a) => toUserRef(a.user)),
@@ -167,6 +174,9 @@ export class TasksService {
     else if (query.assignee === 'unassigned') and.push({ assignees: { none: {} } });
     else if (query.assignee) and.push({ assignees: { some: { userId: query.assignee } } });
     if (query.labelId) and.push({ labels: { some: { labelId: query.labelId } } });
+    // "none" = backlog: in no open sprint. A sprint id = tasks that belong(ed) to that sprint.
+    if (query.sprintId === 'none') and.push({ sprintTasks: { none: { isOpen: true } } });
+    else if (query.sprintId) and.push({ sprintTasks: { some: { sprintId: query.sprintId } } });
 
     const dueFilter: Prisma.DateTimeNullableFilter = {};
     if (query.dueBefore) dueFilter.lte = fromDateStr(query.dueBefore) as Date;
@@ -180,7 +190,17 @@ export class TasksService {
       organizationId: ctx.organizationId,
       ...(projectId ? { projectId } : query.projectId ? { projectId: query.projectId } : {}),
       // Across the whole organization, hide tasks of archived projects.
-      ...(projectId || query.projectId ? {} : { project: { archivedAt: null } }),
+      // A workspace filter (used by sprint planning) narrows the same way.
+      ...(projectId || query.projectId
+        ? query.workspaceId
+          ? { project: { workspaceId: query.workspaceId } }
+          : {}
+        : {
+            project: {
+              archivedAt: null,
+              ...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
+            },
+          }),
       ...(query.includeSubtasks ? {} : { parentTaskId: null }),
       ...(query.status ? { status: { in: query.status } } : {}),
       ...(query.priority ? { priority: { in: query.priority } } : {}),
@@ -352,6 +372,7 @@ export class TasksService {
           status,
           priority: input.priority ?? 'MEDIUM',
           dueDate: fromDateStr(input.dueDate) ?? null,
+          estimate: input.estimate ?? null,
           completedAt: status === 'COMPLETED' ? new Date() : null,
           position,
           parentTaskId: input.parentTaskId ?? null,
@@ -453,6 +474,14 @@ export class TasksService {
         field: 'dueDate',
         oldValue: toDateStr(task.dueDate),
         newValue: input.dueDate,
+      });
+    }
+    if (input.estimate !== undefined && input.estimate !== task.estimate) {
+      data.estimate = input.estimate;
+      changes.push({
+        field: 'estimate',
+        oldValue: task.estimate === null ? null : String(task.estimate),
+        newValue: input.estimate === null ? null : String(input.estimate),
       });
     }
     const statusChange = input.status !== undefined && input.status !== task.status;

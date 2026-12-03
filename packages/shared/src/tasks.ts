@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { TaskPriority, TaskStatus } from './enums';
 import type { AttachmentDto } from './attachments';
 import type { LabelDto, UserRef } from './projects';
+import { TASK_ESTIMATE_MAX } from './sprints';
 
 // ----------------------------------------------------------------- Requests
 
@@ -28,6 +29,8 @@ export const createTaskSchema = z.object({
   parentTaskId: z.uuid().optional(),
   assigneeIds: z.array(z.uuid()).max(20).optional(),
   labelIds: z.array(z.uuid()).max(20).optional(),
+  /** Story points (0..100). Optional. */
+  estimate: z.number().int().min(0).max(TASK_ESTIMATE_MAX).nullable().optional(),
 });
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 
@@ -38,6 +41,7 @@ export const updateTaskSchema = z
     status: statusSchema.optional(),
     priority: prioritySchema.optional(),
     dueDate: isoDate.nullable().optional(),
+    estimate: z.number().int().min(0).max(TASK_ESTIMATE_MAX).nullable().optional(),
   })
   .strict();
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
@@ -101,6 +105,10 @@ export const listTasksQuerySchema = z.object({
   assignee: z.union([z.uuid(), z.literal('me'), z.literal('unassigned')]).optional(),
   labelId: z.uuid().optional(),
   projectId: z.uuid().optional(),
+  /** only tasks of projects in this workspace */
+  workspaceId: z.uuid().optional(),
+  /** a sprint id, or "none" for tasks that are in no open sprint (the backlog) */
+  sprintId: z.union([z.uuid(), z.literal('none')]).optional(),
   dueBefore: isoDate.optional(),
   dueAfter: isoDate.optional(),
   overdue: boolString,
@@ -128,6 +136,10 @@ export interface TaskSummaryDto {
   priority: TaskPriority;
   dueDate: string | null;
   completedAt: string | null;
+  /** Story points, or null when not estimated. */
+  estimate: number | null;
+  /** The open (planned or active) sprint the task is in, if any. */
+  sprint: { id: string; name: string } | null;
   position: number;
   parentTaskId: string | null;
   assignees: UserRef[];

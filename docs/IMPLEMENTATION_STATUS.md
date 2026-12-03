@@ -6,7 +6,7 @@ Rule: a feature moves to **Completed** only after it has been tested.
 
 ## Current phase
 
-**Phase 7 — team communication: complete. Phase 6 gap closure (per-document sharing, restricted documents, document comments): complete.** Both are committed locally and not pushed. Next: Phase 8 (sprints).
+**Phase 8 — sprints: complete (capacity and workload deliberately deferred). Phase 7 — team communication: complete. Phase 6 gap closure: complete.** All are committed locally and not pushed. Next: Phase 9 (GitHub integration), per the roadmap.
 
 _Phase numbers follow `PROJECT_ROADMAP.md` (the authority): 7 Team communication · 8 Sprints and resources · 9 GitHub · 10 Workflow automation · 11 Notifications. Earlier notes that called "comments, mentions and notifications" Phase 7, or put chat in Phase 8, were wrong and have been corrected._
 
@@ -89,9 +89,17 @@ _Tests added:_ API unit 23 (access rule, every role and share combination), API 
 
 _Limits:_ a document is restricted for everyone at once (no groups, folders or link sharing); comments are on the whole document (no text anchors, no replies); no notification when shared with or mentioned (Phase 11); after access is removed, the live connection closes within 10 seconds, and content already in the person's browser cannot be taken back; share lists and comments are not pushed live (they refresh on the next change or reload).
 
+**Phase 8 — sprints** (ADR-029). Workspace-level sprints that can hold tasks from several projects of that workspace; planned → active → completed; one active sprint per workspace; adding a task keeps its status; only `sprint:manage` (Project Manager, Admin, Owner) plans and manages, everyone in the organization can read.
+
+- _Database (additive, existing data untouched):_ `sprints`, `sprint_tasks`, `sprint_events`, `tasks.estimate` (nullable, 0–100). The database itself enforces: one active sprint per workspace, one open sprint per task (both safe under simultaneous requests), same-organization and same-workspace links, no subtasks, valid dates, a completed sprint is frozen (its report and task outcomes can no longer be changed), and the history log is append-only and keeps task ids after a task is deleted.
+- _API:_ sprint CRUD, start, complete with carry-over, plan (add/remove tasks), stats with burndown, frozen report, history, velocity; task list filters `sprintId` (`none` = backlog) and `workspaceId`; `estimate` and `sprint` on tasks. Reference: `ARCHITECTURE.md` section 9f.
+- _Web:_ Sprints list (grouped, velocity chart), sprint page with Board (drag changes status only; cards sorted by priority because task order is per project), Planning (sprint tasks and backlog), Overview (numbers, burndown, history) and, once completed, the frozen Report; complete dialog that forces a choice for unfinished work; dashboard "Active sprint" card; estimate field and sprint link in the task panel.
+- _Tests added:_ API unit 23 (lifecycle rules, schemas, burndown maths), API e2e 90 (19 database-rule, 24 sprint CRUD/lifecycle/permissions, 12 planning, 18 completion/reports/stats, plus the existing task suites re-run), web 18. Every security and integrity test was proved by mutation: removing the permission decorator, the organization filter, the workspace or subtask check, the one-open-sprint check, the carry-over rules, the row lock together with the final guard, or the organization filter on velocity each made a test fail. Two guards (the `PLANNED` condition on delete and the row lock) are redundant with a second guard on purpose; removing either alone changes nothing, removing both fails the concurrency test.
+- _Limits (by decision):_ capacity and workload per person are not built (designed in `DATABASE_DESIGN.md`); the burndown uses the task's current estimate, not its history, and a task deleted mid-sprint drops out of the live chart (the frozen report keeps it); a sprint holds at most 500 tasks and runs at most 92 days; "today" is the server's UTC date; sprints are not pushed live separately (the existing organization-wide live refresh updates open sprint pages).
+
 ## In progress
 
-Nothing. Phase 7 is finished; the next task is below.
+Nothing. Phase 8 is complete; see the Phase 8 entry under Completed features.
 
 ## Deferred
 
@@ -115,40 +123,18 @@ Nothing. Phase 7 is finished; the next task is below.
 - npm audit: 3 "high" findings in `effect`, reachable only via the Prisma CLI config loader (dev tooling).
 - No Swagger/OpenAPI docs yet (Phase 16).
 
-## Tests (run 2026-12-03)
+## Tests (run 2026-12-03, after Phase 8)
 
-| Suite                              | Command            | Result                      |
-| ---------------------------------- | ------------------ | --------------------------- |
-| API unit (12 suites)               | `npm test`         | **76 passed**               |
-| Collaboration server (2 suites)    | `npm test`         | **26 passed**               |
-| Web unit/component (14 files)      | `npm test`         | **75 passed**               |
-| API end-to-end (9 suites, test DB) | `npm run test:e2e` | **251 passed**              |
-| Lint, format, type-check, build    | `npm run lint` etc | pass (all three workspaces) |
+| Suite                           | Command            | Result                                                  |
+| ------------------------------- | ------------------ | ------------------------------------------------------- |
+| API unit (17 suites)            | `npm test`         | **157 passed**                                          |
+| API end-to-end (17 suites)      | `npm run test:e2e` | **444 passed**, 19 need MinIO (attachments, 1 realtime) |
+| Collaboration server (2 suites) | `npm test`         | **39 passed**                                           |
+| Web unit/component (23 files)   | `npm test`         | **157 passed**                                          |
+| Lint, format, type-check, build | `npm run lint` etc | pass (all workspaces)                                   |
 
-**Phase 5 end-to-end coverage (86 tests):** project permissions, key rules, statistics from real tasks, archive/delete safeguards, **14 outsider probes per area** (projects and tasks), cross-organization access through your own URL, concurrent task numbering, Kanban moves including **45 insertions forcing renumbering**, dependency cycle detection (direct and indirect), filters/search/sort/pagination, comments permissions, archived read-only behavior.
-
-**Documents coverage:** 17 API end-to-end tests (permissions per role, outsiders get 404 on every route including through their own organization URL, validation, cross-organization workspace/project refused, filters and `%` search, pagination, soft delete rules, archived projects read-only, project deletion keeps the document, versions and their isolation). 23 collaboration-server tests with real WebSocket editors against a real database (no cookie, forged, expired, wrongly signed and unsigned tokens, other organizations, missing/deleted documents, deactivated accounts and other websites all refused; two people editing at once merge without loss; content survives a server restart; Viewers and archived projects cannot change content; cursor names come from the database; named and automatic versions; version limit and pruning; removed members, deleted documents and changed rights close the connection; oversized documents refused) plus 3 settings tests. Checked by deliberately breaking four security rules (membership check, read-only mode, cursor-name override, origin check): 8 tests failed as they should. 4 web tests for restoring versions.
-
-**Manual browser check (2026-12-03), all worked:** signed in as one person in the browser and edited from a script as a second person: created a document from the Documents page; typed in the real editor; the second person's paragraph appeared live; presence showed the second person by their real name even though the script claimed another name; a second tab showed the saved text and the first tab's caret labelled with the real name; saved a named version, typed extra text, restored the version and the extra text disappeared.
-
-**Live-updates coverage:** 22 end-to-end tests with real Socket.IO connections (no cookie / forged cookie / other website / deactivated account refused; non-members and wrong-organization projects get the same "not found" as a missing id; announcements reach watchers but never outsiders or people who did not join; announcements carry ids only; reads and refused or failed changes announce nothing; presence shows each person once, follows project and task, and drops on disconnect; removed members stop receiving at once; password change closes connections; flooding is cut off). Checked by deliberately breaking the membership check and the removal step (tests failed as they should). 12 API unit tests (presence, cookie reading) and 19 web tests (connection handling, merged refreshes, reconnect catch-up, session renewal, presence, draft protection).
-
-**Manual browser check (2026-12-03), all worked:** with one person signed in in the browser and a second person acting from a script: the "Live" indicator appeared; the second person's avatar appeared and the "also viewing this task" note showed; a task created by the other person appeared on the board by itself; a task they moved changed column by itself; while text was being typed in the description, the other person's edit did not overwrite it and the warning appeared; Cancel then showed their text.
-
-**Attachments coverage:** 28 end-to-end tests against real MinIO (round trip byte-for-byte, disguised files, oversized/empty/too many, traversal names, outsider and cross-organization probes, viewer and permission rules, archived projects, stored-file cleanup on task/project/organization delete); 18 file-validation unit tests (checked by deliberately breaking the code: 7 tests failed as they should); 7 web tests.
-
-**Bugs found by testing and fixed during Phase 5:**
-
-1. _Search treated `%` and `_` as wildcards_ (searching `%` matched everything) — found by an end-to-end test; now escaped (ADR-023).
-2. _Dragging a card could drop it into the neighbouring column_ — found in the real browser; the card under the pointer now wins and each whole column is a drop target (+ regression tests).
-3. _State copied from props inside effects_ (5 lint errors from React's rules) — rewritten with the recommended pattern.
-4. A test of mine assumed 400 where the server correctly answers 403 (permissions are checked before validation).
-5. shadcn CLI again added the stray `cn` package — removed (ADR-017).
-6. _A Linux program file was accepted as a text file_ (its header bytes were valid text) — text detection now rejects binary control characters.
-7. _Invisible characters typed literally in a source file_ were flagged by the linter — replaced with `\u` escapes.
-
-**Manual browser check (2026-12-02), all worked:** projects list with real progress; Board with real drag and drop (server positions verified after each drop); task panel (status change, comment, History tab); a comment containing `<script>` and `<img onerror>` showed as literal text and nothing executed; List view with live search (`?q=` in the address); Calendar with overdue highlighting; dashboard numbers; global search with Enter opening the task and its "Blocked: waiting on PT-1" note.
+The 19 MinIO failures need the object-storage container, which this environment does not run; they are unrelated to Phase 8 and failed identically before it.
 
 ## Next development task
 
-**Phase 8 — sprints and resources** per the roadmap (the Phase 6 gaps are done).
+**Phase 9 — GitHub integration** per the roadmap. Capacity and workload (from Phase 8) can be scheduled any time; the design is in `DATABASE_DESIGN.md`.
