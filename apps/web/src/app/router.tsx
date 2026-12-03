@@ -14,6 +14,15 @@ import { OrgDashboardPage } from '@/features/organizations/org-dashboard-page';
 import { OrgLayout } from '@/features/organizations/org-layout';
 import { OrgSettingsPage } from '@/features/organizations/org-settings-page';
 import { WorkspaceSettingsPage } from '@/features/organizations/workspace-settings-page';
+import { ActivityPage } from '@/features/projects/activity-page';
+import { BoardPage } from '@/features/projects/board-page';
+import { CalendarPage } from '@/features/projects/calendar-page';
+import { ListPage } from '@/features/projects/list-page';
+import { MyTasksPage } from '@/features/projects/my-tasks-page';
+import { OverviewPage } from '@/features/projects/overview-page';
+import { ProjectLayout } from '@/features/projects/project-layout';
+import { ProjectSettingsPage } from '@/features/projects/project-settings-page';
+import { ProjectsPage } from '@/features/projects/projects-page';
 import { ProfilePage } from '@/features/settings/profile-page';
 import { SettingsLayout } from '@/features/settings/settings-layout';
 import { LandingPage } from '@/pages/landing-page';
@@ -78,6 +87,21 @@ export const router = createBrowserRouter([
             children: [
               { index: true, element: <Navigate to="dashboard" replace /> },
               { path: 'dashboard', element: <OrgDashboardPage /> },
+              { path: 'my-tasks', element: <MyTasksPage /> },
+              { path: 'projects', element: <ProjectsPage /> },
+              {
+                path: 'projects/:projectId',
+                element: <ProjectLayout />,
+                children: [
+                  { index: true, element: <Navigate to="board" replace /> },
+                  { path: 'overview', element: <OverviewPage /> },
+                  { path: 'board', element: <BoardPage /> },
+                  { path: 'list', element: <ListPage /> },
+                  { path: 'calendar', element: <CalendarPage /> },
+                  { path: 'activity', element: <ActivityPage /> },
+                  { path: 'settings', element: <ProjectSettingsPage /> },
+                ],
+              },
               ...plannedRoutes,
               {
                 path: 'settings',

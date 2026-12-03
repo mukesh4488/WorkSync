@@ -13,6 +13,8 @@ import { Env, validateEnv } from './config/env';
 import { HealthController } from './health/health.controller';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ProjectsModule } from './projects/projects.module';
+import { TasksModule } from './tasks/tasks.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -56,6 +58,8 @@ import { UsersModule } from './users/users.module';
     AuthModule,
     UsersModule,
     OrganizationsModule,
+    ProjectsModule,
+    TasksModule,
   ],
   controllers: [HealthController],
   providers: [

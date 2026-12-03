@@ -1,0 +1,722 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@worksync/database';
+import {
+  isClosedStatus,
+  Permission,
+  roleHasPermission,
+  type CreateTaskInput,
+  type ListTasksQuery,
+  type MoveTaskInput,
+  type Paginated,
+  type TaskDetailDto,
+  type TaskHistoryDto,
+  type TaskRef,
+  type TaskStatus,
+  type TaskSummaryDto,
+  type UpdateTaskInput,
+} from '@worksync/shared';
+import type { OrgContext } from '../common/authenticated-request';
+import { escapeLike } from '../common/like';
+import { PrismaService } from '../prisma/prisma.service';
+import { ActivityService } from '../projects/activity.service';
+import { fromDateStr, toDateStr, toUserRef, todayDate, userRefSelect } from '../projects/mappers';
+import { ProjectsService } from '../projects/projects.service';
+import { computePosition, POSITION_GAP } from './position';
+
+const CLOSED: TaskStatus[] = ['COMPLETED', 'CANCELLED'];
+
+const taskInclude = {
+  project: { select: { id: true, key: true, name: true, archivedAt: true } },
+  assignees: { include: { user: { select: userRefSelect } }, orderBy: { assignedAt: 'asc' } },
+  labels: { include: { label: true } },
+  blockedBy: { include: { dependsOn: { select: { status: true } } } },
+  _count: { select: { subtasks: true, comments: true } },
+} satisfies Prisma.TaskInclude;
+type TaskRow = Prisma.TaskGetPayload<{ include: typeof taskInclude }>;
+
+interface Change {
+  field: string;
+  oldValue: string | null;
+  newValue: string | null;
+}
+
+@Injectable()
+export class TasksService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projects: ProjectsService,
+    private readonly activity: ActivityService,
+  ) {}
+
+  // ---------------------------------------------------------------- mapping
+
+  private toSummary(row: TaskRow, subtasksCompleted = 0): TaskSummaryDto {
+    return {
+      id: row.id,
+      key: `${row.project.key}-${row.number}`,
+      number: row.number,
+      projectId: row.projectId,
+      projectKey: row.project.key,
+      projectName: row.project.name,
+      title: row.title,
+      status: row.status,
+      priority: row.priority,
+      dueDate: toDateStr(row.dueDate),
+      completedAt: row.completedAt?.toISOString() ?? null,
+      position: row.position,
+      parentTaskId: row.parentTaskId,
+      assignees: row.assignees.map((a) => toUserRef(a.user)),
+      labels: row.labels.map((l) => ({
+        id: l.label.id,
+        projectId: l.label.projectId,
+        name: l.label.name,
+        color: l.label.color,
+      })),
+      subtaskCount: row._count.subtasks,
+      subtasksCompleted,
+      commentCount: row._count.comments,
+      blocked: row.blockedBy.some((d) => !isClosedStatus(d.dependsOn.status)),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private async completedSubtaskCounts(taskIds: string[]): Promise<Map<string, number>> {
+    if (taskIds.length === 0) return new Map();
+    const rows = await this.prisma.task.groupBy({
+      by: ['parentTaskId'],
+      where: { parentTaskId: { in: taskIds }, status: 'COMPLETED' },
+      _count: true,
+    });
+    return new Map(rows.map((r) => [r.parentTaskId!, r._count]));
+  }
+
+  private async summaries(rows: TaskRow[]): Promise<TaskSummaryDto[]> {
+    const done = await this.completedSubtaskCounts(rows.map((r) => r.id));
+    return rows.map((r) => this.toSummary(r, done.get(r.id) ?? 0));
+  }
+
+  // ---------------------------------------------------------------- lookups
+
+  /** Always filtered by organization: another tenant's task id is simply "not found". */
+  private async findRow(organizationId: string, taskId: string): Promise<TaskRow> {
+    const row = await this.prisma.task.findFirst({
+      where: { id: taskId, organizationId },
+      include: taskInclude,
+    });
+    if (!row) throw new NotFoundException('Task not found');
+    return row;
+  }
+
+  /** A task that may be changed: found in this organization and not inside an archived project. */
+  private async findWritable(organizationId: string, taskId: string): Promise<TaskRow> {
+    const row = await this.findRow(organizationId, taskId);
+    this.projects.assertWritable(row.project);
+    return row;
+  }
+
+  private async assertOrgMembers(organizationId: string, userIds: string[]): Promise<void> {
+    if (userIds.length === 0) return;
+    const found = await this.prisma.organizationMember.count({
+      where: { organizationId, userId: { in: userIds } },
+    });
+    if (found !== new Set(userIds).size) {
+      throw new BadRequestException('Every assignee must be a member of this organization');
+    }
+  }
+
+  private async assertProjectLabels(projectId: string, labelIds: string[]): Promise<void> {
+    if (labelIds.length === 0) return;
+    const found = await this.prisma.label.count({ where: { projectId, id: { in: labelIds } } });
+    if (found !== new Set(labelIds).size) {
+      throw new BadRequestException('Every label must belong to this task’s project');
+    }
+  }
+
+  // ------------------------------------------------------------------- read
+
+  async list(
+    ctx: OrgContext,
+    projectId: string | undefined,
+    query: ListTasksQuery,
+  ): Promise<Paginated<TaskSummaryDto>> {
+    if (projectId) await this.projects.findOrThrow(ctx.organizationId, projectId);
+
+    const and: Prisma.TaskWhereInput[] = [];
+    if (query.q) {
+      const text = escapeLike(query.q);
+      const or: Prisma.TaskWhereInput[] = [
+        { title: { contains: text, mode: 'insensitive' } },
+        { description: { contains: text, mode: 'insensitive' } },
+      ];
+      const byKey = /^([A-Za-z][A-Za-z0-9]*)-(\d+)$/.exec(query.q); // "WS-12"
+      if (byKey) or.push({ number: Number(byKey[2]), project: { key: byKey[1]!.toUpperCase() } });
+      and.push({ OR: or });
+    }
+    if (query.assignee === 'me') and.push({ assignees: { some: { userId: ctx.userId } } });
+    else if (query.assignee === 'unassigned') and.push({ assignees: { none: {} } });
+    else if (query.assignee) and.push({ assignees: { some: { userId: query.assignee } } });
+    if (query.labelId) and.push({ labels: { some: { labelId: query.labelId } } });
+
+    const dueFilter: Prisma.DateTimeNullableFilter = {};
+    if (query.dueBefore) dueFilter.lte = fromDateStr(query.dueBefore) as Date;
+    if (query.dueAfter) dueFilter.gte = fromDateStr(query.dueAfter) as Date;
+    if (query.overdue) {
+      dueFilter.lt = todayDate();
+      and.push({ status: { notIn: CLOSED } });
+    }
+
+    const where: Prisma.TaskWhereInput = {
+      organizationId: ctx.organizationId,
+      ...(projectId ? { projectId } : query.projectId ? { projectId: query.projectId } : {}),
+      // Across the whole organization, hide tasks of archived projects.
+      ...(projectId || query.projectId ? {} : { project: { archivedAt: null } }),
+      ...(query.includeSubtasks ? {} : { parentTaskId: null }),
+      ...(query.status ? { status: { in: query.status } } : {}),
+      ...(query.priority ? { priority: { in: query.priority } } : {}),
+      ...(Object.keys(dueFilter).length ? { dueDate: dueFilter } : {}),
+      ...(and.length ? { AND: and } : {}),
+    };
+
+    const dir = query.order;
+    const primary: Prisma.TaskOrderByWithRelationInput =
+      query.sort === 'dueDate' ? { dueDate: { sort: dir, nulls: 'last' } } : { [query.sort]: dir };
+    const orderBy: Prisma.TaskOrderByWithRelationInput[] =
+      query.sort === 'position' || query.sort === 'number'
+        ? [primary, { number: 'asc' }]
+        : [primary, { position: 'asc' }, { number: 'asc' }];
+
+    const [total, rows] = await Promise.all([
+      this.prisma.task.count({ where }),
+      this.prisma.task.findMany({
+        where,
+        orderBy,
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+        include: taskInclude,
+      }),
+    ]);
+    return { items: await this.summaries(rows), total, page: query.page, limit: query.limit };
+  }
+
+  async getDetail(organizationId: string, taskId: string): Promise<TaskDetailDto> {
+    const row = await this.findRow(organizationId, taskId);
+    const [subtaskRows, blockingRows, blockedByRows, creator] = await Promise.all([
+      this.prisma.task.findMany({
+        where: { parentTaskId: taskId, organizationId },
+        orderBy: [{ position: 'asc' }, { number: 'asc' }],
+        include: taskInclude,
+      }),
+      this.prisma.taskDependency.findMany({
+        where: { dependsOnTaskId: taskId },
+        include: {
+          task: {
+            select: {
+              id: true,
+              number: true,
+              title: true,
+              status: true,
+              project: { select: { key: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.taskDependency.findMany({
+        where: { taskId },
+        include: {
+          dependsOn: {
+            select: {
+              id: true,
+              number: true,
+              title: true,
+              status: true,
+              project: { select: { key: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.user.findUniqueOrThrow({ where: { id: row.createdById }, select: userRefSelect }),
+    ]);
+    const ref = (t: {
+      id: string;
+      number: number;
+      title: string;
+      status: TaskStatus;
+      project: { key: string };
+    }): TaskRef => ({
+      id: t.id,
+      key: `${t.project.key}-${t.number}`,
+      title: t.title,
+      status: t.status,
+    });
+    const done = await this.completedSubtaskCounts([taskId]);
+    return {
+      ...this.toSummary(row, done.get(taskId) ?? 0),
+      description: row.description,
+      createdBy: toUserRef(creator),
+      subtasks: await this.summaries(subtaskRows),
+      blockedBy: blockedByRows.map((d) => ref(d.dependsOn)),
+      blocking: blockingRows.map((d) => ref(d.task)),
+    };
+  }
+
+  async history(organizationId: string, taskId: string): Promise<TaskHistoryDto[]> {
+    await this.findRow(organizationId, taskId);
+    const rows = await this.prisma.taskHistory.findMany({
+      where: { taskId, organizationId },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      include: { actor: { select: userRefSelect } },
+    });
+    return rows.map((h) => ({
+      id: h.id,
+      field: h.field,
+      oldValue: h.oldValue,
+      newValue: h.newValue,
+      actor: toUserRef(h.actor),
+      createdAt: h.createdAt.toISOString(),
+    }));
+  }
+
+  // ----------------------------------------------------------------- create
+
+  /** The slot at the bottom of a column (tasks with the same status and the same parent). */
+  private async bottomPosition(
+    client: Prisma.TransactionClient | PrismaService,
+    projectId: string,
+    status: TaskStatus,
+    parentTaskId: string | null,
+    excludeTaskId?: string,
+  ): Promise<number> {
+    const agg = await client.task.aggregate({
+      where: {
+        projectId,
+        status,
+        parentTaskId,
+        ...(excludeTaskId ? { id: { not: excludeTaskId } } : {}),
+      },
+      _max: { position: true },
+    });
+    return (agg._max.position ?? 0) + POSITION_GAP;
+  }
+
+  async create(ctx: OrgContext, projectId: string, input: CreateTaskInput): Promise<TaskDetailDto> {
+    const project = await this.projects.findOrThrow(ctx.organizationId, projectId);
+    this.projects.assertWritable(project);
+
+    if (input.parentTaskId) {
+      const parent = await this.prisma.task.findFirst({
+        where: { id: input.parentTaskId, organizationId: ctx.organizationId, projectId },
+      });
+      if (!parent) throw new BadRequestException('Parent task not found in this project');
+      if (parent.parentTaskId)
+        throw new BadRequestException('A subtask cannot have its own subtasks');
+    }
+    const assigneeIds = [...new Set(input.assigneeIds ?? [])];
+    const labelIds = [...new Set(input.labelIds ?? [])];
+    await this.assertOrgMembers(ctx.organizationId, assigneeIds);
+    await this.assertProjectLabels(projectId, labelIds);
+
+    const status = input.status ?? 'TODO';
+    const taskId = await this.prisma.$transaction(async (tx) => {
+      // Atomic counter: concurrent creations can never get the same number.
+      const { taskCounter, key } = await tx.project.update({
+        where: { id: projectId },
+        data: { taskCounter: { increment: 1 } },
+        select: { taskCounter: true, key: true },
+      });
+      const position = await this.bottomPosition(tx, projectId, status, input.parentTaskId ?? null);
+      const task = await tx.task.create({
+        data: {
+          organizationId: ctx.organizationId,
+          projectId,
+          number: taskCounter,
+          title: input.title,
+          description: input.description || null,
+          status,
+          priority: input.priority ?? 'MEDIUM',
+          dueDate: fromDateStr(input.dueDate) ?? null,
+          completedAt: status === 'COMPLETED' ? new Date() : null,
+          position,
+          parentTaskId: input.parentTaskId ?? null,
+          createdById: ctx.userId,
+          assignees: { create: assigneeIds.map((userId) => ({ userId })) },
+          labels: { create: labelIds.map((labelId) => ({ labelId })) },
+        },
+      });
+      await this.activity.record(
+        {
+          organizationId: ctx.organizationId,
+          projectId,
+          actorId: ctx.userId,
+          type: input.parentTaskId ? 'subtask.created' : 'task.created',
+          entityType: 'task',
+          entityId: task.id,
+          metadata: { key: `${key}-${taskCounter}`, title: task.title },
+        },
+        tx,
+      );
+      return task.id;
+    });
+    return this.getDetail(ctx.organizationId, taskId);
+  }
+
+  // ----------------------------------------------------------------- update
+
+  private async saveChanges(
+    tx: Prisma.TransactionClient,
+    ctx: OrgContext,
+    task: TaskRow,
+    changes: Change[],
+  ): Promise<void> {
+    if (changes.length === 0) return;
+    await tx.taskHistory.createMany({
+      data: changes.map((c) => ({
+        organizationId: ctx.organizationId,
+        taskId: task.id,
+        actorId: ctx.userId,
+        field: c.field,
+        oldValue: c.oldValue,
+        newValue: c.newValue,
+      })),
+    });
+    const key = `${task.project.key}-${task.number}`;
+    const status = changes.find((c) => c.field === 'status');
+    if (status) {
+      await this.activity.record(
+        {
+          organizationId: ctx.organizationId,
+          projectId: task.projectId,
+          actorId: ctx.userId,
+          type: status.newValue === 'COMPLETED' ? 'task.completed' : 'task.status_changed',
+          entityType: 'task',
+          entityId: task.id,
+          metadata: { key, title: task.title, from: status.oldValue, to: status.newValue },
+        },
+        tx,
+      );
+    }
+    const others = changes.filter((c) => c.field !== 'status').map((c) => c.field);
+    if (others.length) {
+      await this.activity.record(
+        {
+          organizationId: ctx.organizationId,
+          projectId: task.projectId,
+          actorId: ctx.userId,
+          type: 'task.updated',
+          entityType: 'task',
+          entityId: task.id,
+          metadata: { key, title: task.title, fields: others },
+        },
+        tx,
+      );
+    }
+  }
+
+  async update(ctx: OrgContext, taskId: string, input: UpdateTaskInput): Promise<TaskDetailDto> {
+    const task = await this.findWritable(ctx.organizationId, taskId);
+
+    const changes: Change[] = [];
+    const data: Prisma.TaskUncheckedUpdateInput = {};
+    if (input.title !== undefined && input.title !== task.title) {
+      data.title = input.title;
+      changes.push({ field: 'title', oldValue: task.title, newValue: input.title });
+    }
+    if (input.description !== undefined && (input.description || null) !== task.description) {
+      data.description = input.description || null;
+      // The text itself can be long, so history only records that it changed.
+      changes.push({ field: 'description', oldValue: null, newValue: 'updated' });
+    }
+    if (input.priority !== undefined && input.priority !== task.priority) {
+      data.priority = input.priority;
+      changes.push({ field: 'priority', oldValue: task.priority, newValue: input.priority });
+    }
+    if (input.dueDate !== undefined && input.dueDate !== toDateStr(task.dueDate)) {
+      data.dueDate = fromDateStr(input.dueDate);
+      changes.push({
+        field: 'dueDate',
+        oldValue: toDateStr(task.dueDate),
+        newValue: input.dueDate,
+      });
+    }
+    const statusChange = input.status !== undefined && input.status !== task.status;
+    if (statusChange) {
+      data.status = input.status;
+      data.completedAt = input.status === 'COMPLETED' ? new Date() : null;
+      changes.push({ field: 'status', oldValue: task.status, newValue: input.status! });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (statusChange) {
+        // A task that changes column goes to the bottom of its new column.
+        data.position = await this.bottomPosition(
+          tx,
+          task.projectId,
+          input.status!,
+          task.parentTaskId,
+          task.id,
+        );
+      }
+      if (Object.keys(data).length) await tx.task.update({ where: { id: task.id }, data });
+      await this.saveChanges(tx, ctx, task, changes);
+    });
+    return this.getDetail(ctx.organizationId, taskId);
+  }
+
+  /** Drag-and-drop: change column and/or order. The server decides the exact position. */
+  async move(ctx: OrgContext, taskId: string, input: MoveTaskInput): Promise<TaskDetailDto> {
+    const task = await this.findWritable(ctx.organizationId, taskId);
+
+    const column = await this.prisma.task.findMany({
+      where: {
+        projectId: task.projectId,
+        organizationId: ctx.organizationId,
+        status: input.status,
+        parentTaskId: task.parentTaskId,
+        id: { not: task.id },
+      },
+      orderBy: [{ position: 'asc' }, { number: 'asc' }],
+      select: { id: true, position: true },
+    });
+
+    let result;
+    try {
+      result = computePosition(column, task.id, input.afterTaskId, input.beforeTaskId);
+    } catch {
+      throw new BadRequestException(
+        'The neighbouring task is not in that column. Refresh the board and try again.',
+      );
+    }
+
+    const statusChange = input.status !== task.status;
+    await this.prisma.$transaction(async (tx) => {
+      const data: Prisma.TaskUncheckedUpdateInput = { status: input.status };
+      if (statusChange) data.completedAt = input.status === 'COMPLETED' ? new Date() : null;
+
+      if (result.kind === 'position') {
+        data.position = result.value;
+      } else {
+        // No room left between neighbours: renumber the whole column, with this task in its new spot.
+        const orderedIds = result.orderedIds;
+        for (let i = 0; i < orderedIds.length; i++) {
+          const id = orderedIds[i]!;
+          if (id === task.id) data.position = (i + 1) * POSITION_GAP;
+          else await tx.task.update({ where: { id }, data: { position: (i + 1) * POSITION_GAP } });
+        }
+      }
+      await tx.task.update({ where: { id: task.id }, data });
+      if (statusChange) {
+        await this.saveChanges(tx, ctx, task, [
+          { field: 'status', oldValue: task.status, newValue: input.status },
+        ]);
+      }
+    });
+    return this.getDetail(ctx.organizationId, taskId);
+  }
+
+  // ----------------------------------------------------------------- delete
+
+  /** Allowed for project managers (and up) and for the person who created the task. */
+  async remove(ctx: OrgContext, taskId: string): Promise<void> {
+    const task = await this.findWritable(ctx.organizationId, taskId);
+    if (
+      !roleHasPermission(ctx.role, Permission.PROJECT_MANAGE) &&
+      task.createdById !== ctx.userId
+    ) {
+      throw new ForbiddenException('Only the task’s creator or a project manager can delete it');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.task.delete({ where: { id: task.id } }); // also deletes its subtasks, comments and history
+      await this.activity.record(
+        {
+          organizationId: ctx.organizationId,
+          projectId: task.projectId,
+          actorId: ctx.userId,
+          type: 'task.deleted',
+          entityType: 'task',
+          entityId: task.id,
+          metadata: {
+            key: `${task.project.key}-${task.number}`,
+            title: task.title,
+            subtasksDeleted: task._count.subtasks,
+          },
+        },
+        tx,
+      );
+    });
+  }
+
+  // ------------------------------------------------- assignees and labels
+
+  async setAssignees(ctx: OrgContext, taskId: string, userIds: string[]): Promise<TaskDetailDto> {
+    const task = await this.findWritable(ctx.organizationId, taskId);
+    const wanted = [...new Set(userIds)];
+    await this.assertOrgMembers(ctx.organizationId, wanted);
+
+    const before = task.assignees.map((a) => a.userId);
+    const added = wanted.filter((id) => !before.includes(id));
+    const removed = before.filter((id) => !wanted.includes(id));
+    if (added.length || removed.length) {
+      const names = async (ids: string[]) =>
+        ids.length
+          ? (
+              await this.prisma.user.findMany({
+                where: { id: { in: ids } },
+                select: { name: true },
+              })
+            )
+              .map((u) => u.name)
+              .sort()
+              .join(', ')
+          : null;
+      const oldNames = await names(before);
+      const newNames = await names(wanted);
+      await this.prisma.$transaction(async (tx) => {
+        if (removed.length)
+          await tx.taskAssignee.deleteMany({ where: { taskId, userId: { in: removed } } });
+        if (added.length)
+          await tx.taskAssignee.createMany({ data: added.map((userId) => ({ taskId, userId })) });
+        await this.saveChanges(tx, ctx, task, [
+          { field: 'assignees', oldValue: oldNames, newValue: newNames },
+        ]);
+        if (added.length) {
+          await this.activity.record(
+            {
+              organizationId: ctx.organizationId,
+              projectId: task.projectId,
+              actorId: ctx.userId,
+              type: 'task.assigned',
+              entityType: 'task',
+              entityId: task.id,
+              metadata: {
+                key: `${task.project.key}-${task.number}`,
+                title: task.title,
+                userIds: added,
+              },
+            },
+            tx,
+          );
+        }
+      });
+    }
+    return this.getDetail(ctx.organizationId, taskId);
+  }
+
+  async setLabels(ctx: OrgContext, taskId: string, labelIds: string[]): Promise<TaskDetailDto> {
+    const task = await this.findWritable(ctx.organizationId, taskId);
+    const wanted = [...new Set(labelIds)];
+    await this.assertProjectLabels(task.projectId, wanted);
+
+    const before = task.labels.map((l) => l.labelId);
+    const added = wanted.filter((id) => !before.includes(id));
+    const removed = before.filter((id) => !wanted.includes(id));
+    if (added.length || removed.length) {
+      const names = async (ids: string[]) =>
+        ids.length
+          ? (
+              await this.prisma.label.findMany({
+                where: { id: { in: ids } },
+                select: { name: true },
+              })
+            )
+              .map((l) => l.name)
+              .sort()
+              .join(', ')
+          : null;
+      const oldNames = await names(before);
+      const newNames = await names(wanted);
+      await this.prisma.$transaction(async (tx) => {
+        if (removed.length)
+          await tx.taskLabel.deleteMany({ where: { taskId, labelId: { in: removed } } });
+        if (added.length)
+          await tx.taskLabel.createMany({ data: added.map((labelId) => ({ taskId, labelId })) });
+        await this.saveChanges(tx, ctx, task, [
+          { field: 'labels', oldValue: oldNames, newValue: newNames },
+        ]);
+      });
+    }
+    return this.getDetail(ctx.organizationId, taskId);
+  }
+
+  // ----------------------------------------------------------- dependencies
+
+  /**
+   * "taskId is blocked by dependsOnTaskId". Both must be in the same project, and the link must
+   * not create a loop (A blocked by B blocked by A would never finish).
+   */
+  async addDependency(
+    ctx: OrgContext,
+    taskId: string,
+    dependsOnTaskId: string,
+  ): Promise<TaskDetailDto> {
+    const task = await this.findWritable(ctx.organizationId, taskId);
+    if (dependsOnTaskId === taskId) throw new BadRequestException('A task cannot depend on itself');
+
+    const other = await this.prisma.task.findFirst({
+      where: { id: dependsOnTaskId, organizationId: ctx.organizationId, projectId: task.projectId },
+      include: { project: { select: { key: true } } },
+    });
+    if (!other) throw new BadRequestException('The blocking task must be in the same project');
+
+    const exists = await this.prisma.taskDependency.findUnique({
+      where: { taskId_dependsOnTaskId: { taskId, dependsOnTaskId } },
+    });
+    if (exists) throw new ConflictException('This dependency already exists');
+
+    // Loop check: follow "is blocked by" links starting from the blocker; reaching this task means a loop.
+    const seen = new Set<string>([dependsOnTaskId]);
+    let frontier = [dependsOnTaskId];
+    while (frontier.length && seen.size < 2000) {
+      const links = await this.prisma.taskDependency.findMany({
+        where: { taskId: { in: frontier } },
+        select: { dependsOnTaskId: true },
+      });
+      frontier = [];
+      for (const link of links) {
+        if (link.dependsOnTaskId === taskId) {
+          throw new ConflictException('This would create a circular dependency');
+        }
+        if (!seen.has(link.dependsOnTaskId)) {
+          seen.add(link.dependsOnTaskId);
+          frontier.push(link.dependsOnTaskId);
+        }
+      }
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.taskDependency.create({ data: { taskId, dependsOnTaskId } });
+      await this.saveChanges(tx, ctx, task, [
+        {
+          field: 'dependency',
+          oldValue: null,
+          newValue: `blocked by ${other.project.key}-${other.number}`,
+        },
+      ]);
+    });
+    return this.getDetail(ctx.organizationId, taskId);
+  }
+
+  async removeDependency(
+    ctx: OrgContext,
+    taskId: string,
+    dependsOnTaskId: string,
+  ): Promise<TaskDetailDto> {
+    const task = await this.findWritable(ctx.organizationId, taskId);
+    const removed = await this.prisma.taskDependency.deleteMany({
+      where: { taskId, dependsOnTaskId },
+    });
+    if (removed.count === 0) throw new NotFoundException('Dependency not found');
+    await this.prisma.$transaction(async (tx) => {
+      await this.saveChanges(tx, ctx, task, [
+        { field: 'dependency', oldValue: 'blocked by another task', newValue: null },
+      ]);
+    });
+    return this.getDetail(ctx.organizationId, taskId);
+  }
+}

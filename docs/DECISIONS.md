@@ -116,6 +116,30 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 **Decision:** All organization pages live under `/o/:orgSlug/…`. The slug is resolved only against the list of organizations the user belongs to, so an unknown or foreign address shows "not found" and never confirms existence. API routes use the organization's UUID and the server-side `MembershipGuard`; the slug is never trusted by the API. Slugs are generated from the name (safe characters only, random suffix on collision) and never change.
 **Also:** the last-used organization and selected workspace are remembered in `localStorage` (ids/addresses only, cleared on sign-out); the server re-checks access to whatever they point at.
 
+## ADR-021 — Project and task model (2026-12-02)
+
+**Decisions (and where they differ from the first design):**
+
+- **Access is by organization role, not per project.** Everyone in the organization can read every project; Project Managers and above create/edit/archive projects; everyone except Viewers works on tasks. `ProjectMember` is a _roster_ ("who works on this"), not an access list. Why: simpler and safer to reason about; per-project permissions can be added later without changing tables.
+- **Tasks are deleted for real (hard delete), not soft-deleted.** Soft deletes force every query to remember a filter (a classic leak). The deletion is recorded in the project activity feed with the key and title.
+- **Labels belong to one project** (not the organization), so a label can never be attached to another project's task.
+- **Dates without a time of day** (`start`, `due`) are stored as SQL `date` and sent as `YYYY-MM-DD`; "overdue" compares against today's UTC date.
+- **`Activity` table (project timeline) added now; the `OutboxEvent` table is postponed to Phase 10**, when the workflow engine needs it (adding it earlier would be unused code).
+- **Archived projects are read-only everywhere** (409 Conflict), and a project can only be deleted after archiving it and retyping its name.
+- **Subtasks are one level deep**, live in the same project, and count as tasks in statistics.
+- **Dependencies** are "blocked by" links inside one project; circular chains (direct or indirect) are refused. A blocker that is Completed or Cancelled no longer blocks. The "Blocked" flag is informational; it does not stop status changes (the workflow engine may add rules later).
+- **History records the field, old and new value**; long text (descriptions) only records that it changed.
+
+## ADR-022 — Kanban ordering and the board (2026-12-02)
+
+**Decision:** Each task has a numeric `position`; a column shows tasks in ascending order. Dropping a card between two others gives it the average of its neighbours; if neighbours get closer than 1e-6 the column is renumbered (1000, 2000, …). The **server** decides positions: the client sends only "put it in column X after task A (or before task B)"; the client's own estimate is shown immediately and replaced by the server's answer. `afterTaskId` wins over `beforeTaskId`, so a stale client cannot produce nonsense. A task whose status changes through the task panel goes to the bottom of its new column.
+**Drag and drop** uses dnd-kit with pointer and keyboard sensors. The drop target is chosen by "what is under the pointer" (a card beats its column), falling back to "closest corners" only for keyboard dragging; the default rule alone dropped cards into the neighbouring column.
+**Trade-off:** a column loads up to 200 tasks at once (documented limitation).
+
+## ADR-023 — Search wildcards (2026-12-02)
+
+**Decision:** User-typed search text is escaped (`%`, `_`, `\`) before use in a "contains" search. Prisma passes the text to SQL `LIKE` unchanged; without escaping, searching for `%` matched everything (found by an end-to-end test). Queries were already parameterized (no SQL injection); this fixes search correctness.
+
 ## ADR-013 — Object storage: Chainguard's MinIO image (2026-12-02) — Status: RESOLVED
 
 **Problem:** `minio/minio` is no longer on Docker Hub (community images stopped Oct 2025; the upstream project is in maintenance/source-only mode). Compose could not pull it, and we do not want an unvetted third-party rebuild of a storage server (supply-chain risk).

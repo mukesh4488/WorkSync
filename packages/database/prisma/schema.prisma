@@ -21,6 +21,29 @@ enum OrganizationRole {
   VIEWER
 }
 
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  COMPLETED
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
 enum InvitationStatus {
   PENDING
   ACCEPTED
@@ -48,6 +71,13 @@ model User {
   memberships        OrganizationMember[]
   ownedOrganizations Organization[]       @relation("OrganizationOwner")
   sentInvitations    Invitation[]         @relation("InvitationSender")
+  createdProjects    Project[]            @relation("ProjectCreator")
+  projectMemberships ProjectMember[]
+  createdTasks       Task[]               @relation("TaskCreator")
+  taskAssignments    TaskAssignee[]
+  taskComments       TaskComment[]
+  taskHistory        TaskHistory[]
+  activities         Activity[]
 
   @@map("users")
 }
@@ -88,6 +118,8 @@ model Organization {
   invitations Invitation[]
   workspaces  Workspace[]
   auditLogs   AuditLog[]
+  projects    Project[]
+  activities  Activity[]
 
   @@index([ownerId])
   @@map("organizations")
@@ -138,6 +170,7 @@ model Workspace {
   updatedAt      DateTime @updatedAt @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projects     Project[]
 
   @@unique([organizationId, slug])
   @@map("workspaces")
@@ -162,4 +195,197 @@ model AuditLog {
   @@index([organizationId, createdAt])
   @@index([actorId, createdAt])
   @@map("audit_logs")
+}
+
+// ---------------------------------------------------------- Projects & tasks (Phase 5)
+// Every tenant-owned row carries organizationId so access checks stay cheap and central.
+// Dates without a time of day (start/due) use @db.Date.
+
+model Project {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @db.Uuid
+  workspaceId    String        @db.Uuid
+  name           String
+  key            String // short prefix for task numbers, e.g. "WS" -> WS-1, WS-2
+  description    String?
+  status         ProjectStatus @default(PLANNING)
+  startDate      DateTime?     @db.Date
+  dueDate        DateTime?     @db.Date
+  archivedAt     DateTime?     @db.Timestamptz(3)
+  taskCounter    Int           @default(0) // last task number handed out
+  createdById    String        @db.Uuid
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy    User            @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  members      ProjectMember[]
+  tasks        Task[]
+  labels       Label[]
+  activities   Activity[]
+
+  @@unique([workspaceId, key])
+  @@index([organizationId, workspaceId, archivedAt])
+  @@map("projects")
+}
+
+// The project's team roster. It does NOT grant access (organization roles do that);
+// it says who is working on the project.
+model ProjectMember {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  projectId String   @db.Uuid
+  userId    String   @db.Uuid
+  addedAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model Label {
+  id             String @id @default(uuid(7)) @db.Uuid
+  organizationId String @db.Uuid
+  projectId      String @db.Uuid
+  name           String
+  color          String // hex colour, e.g. "#4f46e5"
+
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks   TaskLabel[]
+
+  @@unique([projectId, name])
+  @@map("labels")
+}
+
+model Task {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  projectId      String       @db.Uuid
+  number         Int // per-project sequence number
+  title          String
+  description    String?
+  status         TaskStatus   @default(TODO)
+  priority       TaskPriority @default(MEDIUM)
+  dueDate        DateTime?    @db.Date
+  completedAt    DateTime?    @db.Timestamptz(3)
+  position       Float // order inside its Kanban column (smaller = higher)
+  parentTaskId   String?      @db.Uuid
+  createdById    String       @db.Uuid
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent    Task?            @relation("Subtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  subtasks  Task[]           @relation("Subtasks")
+  createdBy User             @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  assignees TaskAssignee[]
+  labels    TaskLabel[]
+  blockedBy TaskDependency[] @relation("DependentTask")
+  blocking  TaskDependency[] @relation("BlockerTask")
+  comments  TaskComment[]
+  history   TaskHistory[]
+
+  @@unique([projectId, number])
+  @@index([organizationId, projectId, status, position])
+  @@index([projectId, dueDate])
+  @@index([organizationId, dueDate])
+  @@index([parentTaskId])
+  @@map("tasks")
+}
+
+model TaskAssignee {
+  taskId     String   @db.Uuid
+  userId     String   @db.Uuid
+  assignedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@index([userId])
+  @@map("task_assignees")
+}
+
+model TaskLabel {
+  taskId  String @db.Uuid
+  labelId String @db.Uuid
+
+  task  Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  label Label @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, labelId])
+  @@index([labelId])
+  @@map("task_labels")
+}
+
+// "taskId is blocked by dependsOnTaskId". Both tasks must be in the same project.
+model TaskDependency {
+  taskId          String   @db.Uuid
+  dependsOnTaskId String   @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  task      Task @relation("DependentTask", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn Task @relation("BlockerTask", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, dependsOnTaskId])
+  @@index([dependsOnTaskId])
+  @@map("task_dependencies")
+}
+
+model TaskComment {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @db.Uuid
+  taskId         String    @db.Uuid
+  authorId       String    @db.Uuid
+  body           String
+  editedAt       DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt])
+  @@map("task_comments")
+}
+
+// Written automatically whenever a task field changes. Never edited by users.
+model TaskHistory {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  taskId         String   @db.Uuid
+  actorId        String   @db.Uuid
+  field          String // e.g. "status", "priority", "assignees"
+  oldValue       String?
+  newValue       String?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  task  Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt])
+  @@map("task_history")
+}
+
+// The project/organization timeline ("what happened lately").
+model Activity {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  projectId      String?  @db.Uuid
+  actorId        String?  @db.Uuid
+  type           String // e.g. "task.created", "task.status_changed"
+  entityType     String
+  entityId       String
+  metadata       Json?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actor        User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([projectId, createdAt])
+  @@map("activities")
 }

@@ -6,76 +6,77 @@ Rule: a feature moves to **Completed** only after it has been tested.
 
 ## Current phase
 
-**Phase 4 — Organizations and workspaces: implemented and tested. Awaiting owner review.**
+**Phase 5 — Projects and tasks: implemented and tested, EXCEPT file attachments (deferred, see below). Awaiting owner review.**
 
 ## Completed features (tested)
 
-**Phase 0–1** — architecture docs, Git, monorepo, tooling, Docker (PostgreSQL + Redis).
+**Phase 0–1** — architecture docs, Git, monorepo, tooling, Docker (PostgreSQL, Redis, MinIO via Chainguard image).
 
-**Phase 2 — backend foundation** — Prisma schema + first migration, NestJS API, authentication (rotating refresh tokens with theft detection, Argon2id, HttpOnly cookies, CSRF, rate limiting), account management, audit log, `MembershipGuard` tenant isolation.
+**Phase 2 — backend foundation** — Prisma, NestJS API, authentication (rotating refresh tokens with theft detection, Argon2id, HttpOnly cookies, CSRF, rate limiting), account management, audit log, tenant isolation guard.
 
-**Phase 3 — frontend foundation** — Vite/React/Tailwind/shadcn app shell, auth screens, route guards, tab-safe session refresh, profile and security settings.
+**Phase 3 — frontend foundation** — React app shell, auth screens, route guards, tab-safe session refresh, profile settings.
 
-**Phase 4 — organizations and workspaces**
+**Phase 4 — organizations and workspaces** — organizations, members and role hierarchy, secret-link invitations, workspaces, switchers, deletion safeguards.
 
-_Backend (no new migration needed; Phase 2 tables were sufficient):_
+**Phase 5 — projects and tasks**
 
-- Organizations: create (creator becomes Owner, default "General" workspace), list mine, details with counts, rename (Owner/Admin), delete (Owner only; must retype the exact name and re-enter the password; cascades to members, invitations, workspaces; audit row survives), transfer ownership (Owner only, password required, atomic), leave (not Owner).
-- Members: list, change role, remove — governed by a **role hierarchy**: you can only manage people ranked below you and only grant roles below your own, so an Admin cannot create Admins, demote the Owner or touch another Admin. `OWNER` is never assignable except by transfer.
-- Invitations: Owner/Admin create (7-day expiry, one live invitation per email), list pending, revoke. The invitee previews, accepts or declines using a **secret link**; only the SHA-256 hash is stored, the secret is shown once, it is single-use (race-safe) and the accepting account's email must match the invited email.
-- Workspaces: list, get, create, rename/describe, delete (never the last one). Always filtered by organization.
-- Safeguards: account deactivation is blocked while the user still owns an organization.
-- Every organization route is guarded by `MembershipGuard` + a required permission; outsiders always get 404 (the organization appears not to exist).
+_Database:_ migration `add_projects_tasks` (additive): `projects`, `project_members`, `labels`, `tasks`, `task_assignees`, `task_labels`, `task_dependencies`, `task_comments`, `task_history`, `activities`.
 
-_Frontend:_
+_Backend (`/api/v1/organizations/:orgId/…`):_
 
-- First login → "create your organization" onboarding; `/dashboard` redirects to the last-used organization.
-- Routes moved under `/o/:orgSlug/…`; an unknown or foreign address shows "Organization not found".
-- Real organization switcher and workspace switcher in the sidebar (selection remembered, cleared on sign-out).
-- Organization dashboard (real member/workspace counts), Settings → Organization (edit, transfer, leave, delete dialogs), Workspaces (create, rename, delete, switch), Members & roles (role changes, removal, invitations, copy-link box), invitation acceptance page.
-- An invitation link survives the login/register detour (`?next=` preserved).
-- Buttons the user's role cannot use are hidden (convenience only; the server enforces everything).
+- **Projects:** create (Project Manager and above; generated or explicit key like `PT`), edit, archive/unarchive, delete (archived first, name retyped, audited), team roster, labels, activity feed, per-project statistics (counts by status and priority, overdue, progress).
+- **Tasks:** create, edit, move (Kanban), delete (creator or project manager), numbered per project (`PT-12`; atomic counter, safe under concurrent creation), status/priority/due date/description, subtasks (one level), assignees (organization members only), labels (this project's only), dependencies (same project; circular links refused), comments (author edits; author or project manager deletes), per-field history.
+- **Search and filtering:** text search over title, description and keys; filters by status, priority, assignee (`me`, `unassigned`, a person), label, due range, overdue; sorting; pagination. Wildcard characters typed by users are escaped.
+- **Kanban ordering:** server-authoritative positions with automatic renumbering when gaps run out.
+- **Archived projects are read-only** for every change.
+- **Organization dashboard numbers:** projects, open tasks, overdue tasks, "my" open tasks.
+
+_Frontend:_ projects list; project views Overview, Board (mouse and keyboard drag and drop, optimistic updates with rollback), List, Calendar, Activity, Settings; task panel (deep-linkable via `?task=<id>`); My Tasks; real global search; filters stored in the address bar; read-only presentation for Viewers and archived projects.
 
 ## In progress
 
 Nothing.
 
-## Pending
+## Deferred / not done in Phase 5
 
-Phases 5–16 as listed in `PROJECT_ROADMAP.md`.
+- **File attachments** — storage is ready (MinIO verified) but uploads are not built. Needs size/type limits, content sniffing, safe filenames, authorised downloads with `nosniff`, cleanup of stored files when tasks/projects/organizations are deleted, tests and UI. Planned as the next slice.
+- **Real-time board updates** — the board refreshes after actions and when the window regains focus; live updates for other users arrive with Socket.IO in Phase 6.
+- **Mentions and notifications** for comments/assignments — Phases 7 and 11.
 
 ## Known bugs / limitations
 
-- **Invitation links must be shared by hand** — email delivery does not exist yet (Phase 11). Because email addresses are **not verified**, the secret link is what proves the right person is joining, and the account email must also match.
-- **Registration does not verify email ownership** (Phase 11 will add email verification and password reset).
-- **Object storage:** the upstream MinIO image was removed from Docker Hub; WorkSync now uses Chainguard's build, pinned by digest (ADR-013, resolved). Verified with an S3 round trip. The application-side storage code and bucket creation arrive with attachments (Phase 5). License is AGPLv3 (see ADR-013).
-- **Rate limiter is in-memory** — move to Redis before running several API instances (ADR-015).
-- **Organization slug cannot be changed** after creation (deliberate: URLs stay stable).
-- **No "pending invitations for me" list** — you need the link (deliberate, see ADR-018).
-- **Settings → Profile exists in two places** (`/settings/profile` for users without an organization, and inside each organization). Same screen.
-- **No dark mode**; **single ~790 kB JS bundle** (code splitting planned with heavier screens).
-- **Logged-out page loads log two expected 401s** in the browser console.
-- **Automatic token refresh verified by unit tests only** (not live); Playwright test planned in Phase 14.
-- **npm audit: 3 "high" findings** in `effect` (ReDoS), reachable only via the Prisma **CLI** config loader (dev tooling). Accepted; revisit when upgrading Prisma.
+- Invitation links must be shared by hand; emails are not verified (Phase 11).
+- Rate limiter is in-memory — move to Redis before multiple API instances (ADR-015).
+- The board loads up to 200 tasks per project view; beyond that it says so and asks to filter.
+- Overdue and "today" use the server's UTC date, not each user's time zone.
+- Search is simple "contains" matching (no ranking or full-text index).
+- Subtasks count as tasks in project statistics.
+- No dark mode; single JavaScript bundle (~890 kB, ~270 kB gzipped); logged-out page loads log two expected 401s.
+- Automatic token refresh verified by unit tests only (Playwright test planned in Phase 14).
+- npm audit: 3 "high" findings in `effect`, reachable only via the Prisma CLI config loader (dev tooling).
 - No Swagger/OpenAPI docs yet (Phase 16).
 
 ## Tests (run 2026-12-02)
 
 | Suite                              | Command            | Result                      |
 | ---------------------------------- | ------------------ | --------------------------- |
-| API unit (7 suites)                | `npm test`         | **31 passed**               |
-| Web unit/component (6 files)       | `npm test`         | **29 passed**               |
-| API end-to-end (4 suites, test DB) | `npm run test:e2e` | **98 passed**               |
+| API unit (9 suites)                | `npm test`         | **43 passed**               |
+| Web unit/component (9 files)       | `npm test`         | **45 passed**               |
+| API end-to-end (6 suites, test DB) | `npm run test:e2e` | **184 passed**              |
 | Lint, format, type-check, build    | `npm run lint` etc | pass (all three workspaces) |
 
-**Phase 4 end-to-end coverage (60 tests):** create/list/details; slug uniqueness and safety; **16 cross-tenant probes** (an outsider gets 404 on every organization endpoint, and data stays untouched); rename permissions and protected fields; deletion safeguards (Owner-only, exact name, password, cascade, audit); ownership transfer; leaving; deactivation block; member listing without secrets; role-escalation attempts by Admins; removal rules; invitation lifecycle (hash-only storage, role limits, duplicates, accept once, wrong account, expired/unknown/malformed tokens, decline, revoke, cross-organization revoke by id, 3 simultaneous accepts → exactly one wins); workspaces (permissions, unique addresses, last-workspace rule, cross-organization workspace ids).
+**Phase 5 end-to-end coverage (86 tests):** project permissions, key rules, statistics from real tasks, archive/delete safeguards, **14 outsider probes per area** (projects and tasks), cross-organization access through your own URL, concurrent task numbering, Kanban moves including **45 insertions forcing renumbering**, dependency cycle detection (direct and indirect), filters/search/sort/pagination, comments permissions, archived read-only behavior.
 
-**Test strength check:** I deliberately removed the organization filter from the workspace lookup; the isolation test failed (200 instead of 404). The code was restored and the test passes.
+**Bugs found by testing and fixed during Phase 5:**
 
-**Manual browser check (2026-12-02), all worked:** onboarding → create organization; invite by email → copy link; open link logged out → register (link preserved) → accept → Member view without admin controls; used link now shows "Invitation not available"; foreign organization address shows "not found"; direct API probes as a Member returned 403/403/404; Owner changed the role through the UI; create/switch workspace (persisted across reload); delete dialog refused a wrong name, then deleted the organization (redirect to onboarding, database empty, audit trail intact).
+1. _Search treated `%` and `_` as wildcards_ (searching `%` matched everything) — found by an end-to-end test; now escaped (ADR-023).
+2. _Dragging a card could drop it into the neighbouring column_ — found in the real browser; the card under the pointer now wins and each whole column is a drop target (+ regression tests).
+3. _State copied from props inside effects_ (5 lint errors from React's rules) — rewritten with the recommended pattern.
+4. A test of mine assumed 400 where the server correctly answers 403 (permissions are checked before validation).
+5. shadcn CLI again added the stray `cn` package — removed (ADR-017).
 
-**Defects found by the browser check and fixed:** duplicated page headers inside Settings sub-pages (now a single header with a section heading). (Earlier phases: shadcn CLI again added a stray `cn` package — removed; see ADR-017.)
+**Manual browser check (2026-12-02), all worked:** projects list with real progress; Board with real drag and drop (server positions verified after each drop); task panel (status change, comment, History tab); a comment containing `<script>` and `<img onerror>` showed as literal text and nothing executed; List view with live search (`?q=` in the address); Calendar with overdue highlighting; dashboard numbers; global search with Enter opening the task and its "Blocked: waiting on PT-1" note.
 
 ## Next development task
 
-Phase 5 — Projects and tasks: project and task APIs, assignees, labels, comments, dependencies, Kanban/list/calendar views, search and filters. Object storage is ready for task attachments (ADR-013 resolved).
+Either (a) the **attachments slice**, or (b) **Phase 6 — real-time collaboration** (Socket.IO, presence, live board updates, then Yjs/Tiptap documents). Recommended: attachments first, since it completes Phase 5's scope.

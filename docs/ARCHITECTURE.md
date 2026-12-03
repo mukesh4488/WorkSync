@@ -122,6 +122,24 @@ All under `/api/v1`. "Perm" is the permission the route requires (checked by `Me
 | `GET /organizations/:orgId/workspaces[/:id]`                 | any member                                   |
 | `POST/PATCH/DELETE /organizations/:orgId/workspaces[/:id]`   | `workspace:manage` (Owner, Admin)            |
 
+### 9c. Project and task API (implemented in Phase 5)
+
+All under `/api/v1/organizations/:orgId`. Non-members get 404; every id is looked up together with the organization, so another tenant's id is "not found". Archived projects reject every change with 409.
+
+| Method and path                                                                   | Perm / rule                                    |
+| --------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `GET /stats`                                                                      | any member                                     |
+| `GET /projects`, `GET /projects/:id`, `…/members`, `…/labels`, `…/activity`       | any member                                     |
+| `POST /projects`, `PATCH /projects/:id`, `POST …/archive`, `…/unarchive`          | `project:manage` (Project Manager and above)   |
+| `DELETE /projects/:id`                                                            | `project:manage`, archived, exact name         |
+| `POST/DELETE …/members`, `POST/PATCH/DELETE …/labels`                             | `project:manage`                               |
+| `GET /projects/:id/tasks`, `GET /tasks` (organization-wide), `GET /tasks/:id`     | any member (filters, search, sort, pagination) |
+| `POST /projects/:id/tasks`, `PATCH /tasks/:id`, `POST /tasks/:id/move`            | `content:write` (everyone except Viewers)      |
+| `PUT /tasks/:id/assignees`, `PUT …/labels`, `POST/DELETE …/dependencies`          | `content:write`                                |
+| `DELETE /tasks/:id`                                                               | `content:write` + creator or `project:manage`  |
+| `GET /tasks/:id/history`, `GET /tasks/:id/comments`                               | any member                                     |
+| `POST /tasks/:id/comments`; `PATCH` own comment; `DELETE` own or `project:manage` | `content:write`                                |
+
 ## 10. Environments
 
 Local: apps run on the host (`npm run dev`); Postgres, Redis, MinIO run in Docker Compose. Production: all apps containerised; migrations run as a separate step; health endpoints `/health` on each service.

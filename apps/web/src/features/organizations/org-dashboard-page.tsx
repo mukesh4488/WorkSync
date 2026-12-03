@@ -1,11 +1,11 @@
 import { Permission } from '@worksync/shared';
-import { FolderKanban, Layers, UserPlus, Users } from 'lucide-react';
+import { FolderKanban, Layers, SquareCheckBig, TriangleAlert, UserPlus, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useOrgStats } from '@/features/projects/use-projects';
 import { ROLE_LABELS } from '@/lib/role-labels';
 import { useOrg } from './org-context';
 import { useCurrentWorkspace } from './use-current-workspace';
@@ -46,6 +46,7 @@ function Stat({
 export function OrgDashboardPage() {
   const { org, basePath, can } = useOrg();
   const { data: detail } = useOrganizationDetail(org.id);
+  const { data: stats } = useOrgStats(org.id);
   const { current } = useCurrentWorkspace(org.id);
 
   return (
@@ -64,43 +65,51 @@ export function OrgDashboardPage() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat
+          icon={FolderKanban}
+          label="Active projects"
+          value={stats?.projects}
+          to={`${basePath}/projects`}
+        />
+        <Stat
+          icon={SquareCheckBig}
+          label="My open tasks"
+          value={stats?.myOpenTasks}
+          to={`${basePath}/my-tasks`}
+        />
+        <Stat
+          icon={TriangleAlert}
+          label="Overdue tasks"
+          value={stats?.overdueTasks}
+          to={`${basePath}/projects`}
+        />
         <Stat
           icon={Users}
           label="Members"
           value={detail?.memberCount}
           to={`${basePath}/settings/members`}
         />
-        <Stat
-          icon={Layers}
-          label="Workspaces"
-          value={detail?.workspaceCount}
-          to={`${basePath}/settings/workspace`}
-        />
-        <Card>
-          <CardHeader className="pb-2">
-            <div className="bg-accent text-accent-foreground flex size-9 items-center justify-center rounded-lg">
-              <Layers className="size-4.5" aria-hidden />
-            </div>
-          </CardHeader>
-          <CardContent>
-            <p className="truncate text-xl font-semibold tracking-tight">{current?.name ?? '…'}</p>
-            <p className="text-muted-foreground text-sm">Current workspace</p>
-          </CardContent>
-        </Card>
       </div>
 
       <Card className="mt-4">
         <CardHeader>
-          <div className="bg-muted text-muted-foreground mb-2 flex size-10 items-center justify-center rounded-lg">
-            <FolderKanban className="size-5" aria-hidden />
-          </div>
           <CardTitle className="flex items-center gap-2">
-            No projects yet <Badge variant="secondary">Phase 5</Badge>
+            <Layers className="size-4.5" aria-hidden /> Workspace: {current?.name ?? '…'}
           </CardTitle>
           <CardDescription>
-            Projects, tasks and sprint progress will appear here once projects are available.
-            Nothing on this page is sample data: the numbers above come from your organization.
+            {stats && stats.projects === 0
+              ? 'No projects yet. '
+              : 'Every number on this page is calculated from your organization’s real data. '}
+            {can(Permission.PROJECT_MANAGE) && stats?.projects === 0 ? (
+              <Link to={`${basePath}/projects`} className="text-primary underline">
+                Create the first project
+              </Link>
+            ) : (
+              <Link to={`${basePath}/projects`} className="text-primary underline">
+                Open projects
+              </Link>
+            )}
           </CardDescription>
         </CardHeader>
       </Card>
