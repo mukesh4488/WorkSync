@@ -1,4 +1,4 @@
-import { readCookie } from './cookies';
+import { readCookie } from '@worksync/shared';
 
 describe('readCookie', () => {
   it('finds a cookie among several', () => {

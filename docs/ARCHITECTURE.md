@@ -69,6 +69,7 @@ Files ──▶ S3-compatible storage (MinIO locally)
 
 - **Implemented (Phase 6, ADR-025):** Socket.IO in `api` at `/api/v1/socket.io`; rooms `org:{id}`, `project:{id}`, `user:{id}`; events `org:changed` (ids only), `presence:update`, `org:evicted`; browser messages `org:join`, `project:join`, `project:leave`, `presence:focus` (all acknowledged). Redis adapter and `channel:` rooms are not built yet.
 - **Socket.IO** (in `api`): authenticated on connect via cookie. Rooms: `org:{id}`, `project:{id}`, `channel:{id}`, `user:{id}`. Join is allowed only after a permission check. Redis adapter enables multiple API instances.
+- **Implemented (Phase 6, ADR-026):** the Hocuspocus server in `apps/collaboration` (port 4001, reached by the browser at `/collab`), Tiptap in the browser, document records and versions through the REST API (below).
 - **Yjs / Hocuspocus** (in `collaboration`): `onAuthenticate` checks session + document permission. State stored as binary Yjs update in `Document`; periodic `DocumentVersion` snapshots for history/restore. Awareness protocol provides presence and live cursors. Offline edits merge on reconnect (CRDT).
 
 ## 6. Workflow engine
@@ -143,6 +144,17 @@ All under `/api/v1/organizations/:orgId`. Non-members get 404; every id is looke
 | `POST /tasks/:id/attachments` (multipart field `file`)                            | `content:write`; 10 MB, 25 per task, 30/min    |
 | `GET /tasks/:id/attachments/:attachmentId/download`                               | any member (also in archived projects)         |
 | `DELETE /tasks/:id/attachments/:attachmentId`                                     | `content:write` + uploader or `project:manage` |
+
+### 9d. Document API (implemented in Phase 6)
+
+All under `/api/v1/organizations/:orgId/documents`. Non-members get 404; ids are looked up together with the organization. The CONTENT is edited through the collaboration server, not this API.
+
+| Method and path                                       | Perm / rule                                  |
+| ----------------------------------------------------- | -------------------------------------------- |
+| `GET /documents` (`workspaceId`, `projectId`, `q`)    | any member                                   |
+| `GET /documents/:id`, `…/versions`, `…/versions/:vid` | any member                                   |
+| `POST /documents`, `PATCH /documents/:id`             | `content:write`; 409 in an archived project  |
+| `DELETE /documents/:id` (soft delete)                 | `content:write` + author or `project:manage` |
 
 Attachments are stored in S3-compatible storage (`StorageService`); the database row holds only metadata and a generated key. Details and the security rules are in ADR-024.
 

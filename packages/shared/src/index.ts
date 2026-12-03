@@ -6,3 +6,5 @@ export * from './projects';
 export * from './tasks';
 export * from './attachments';
 export * from './realtime';
+export * from './documents';
+export * from './cookies';
