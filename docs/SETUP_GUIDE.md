@@ -90,6 +90,8 @@ Success looks like two coloured log streams, `[api]` ending with "WorkSync API l
 - Website: open http://localhost:5173 and click **Get started** to create an account.
 - API health check: http://localhost:4000/api/v1/health/ready should show `{"status":"ok","database":"up"}`.
 
+Live updates use a WebSocket connection to the same address (`/api/v1/socket.io`, forwarded by Vite). After you start the app, open a project: a green **Live** dot in the project header means it is connected. If it says "Reconnecting…", check that the API is running.
+
 Press `Ctrl+C` in the terminal to stop both. To run only one, use `npm run dev:api` or `npm run dev:web`.
 
 Postgres runs on 5432, Redis on 6379 and MinIO on 9000 (console 9001, see 2b). The browser only talks to port 5173; Vite forwards `/api` requests to the API on 4000, so login cookies work exactly as they will in production.
@@ -100,13 +102,13 @@ Postgres runs on 5432, Redis on 6379 and MinIO on 9000 (console 9001, see 2b). T
 npm test
 ```
 
-Unit and component tests for the API and the website. Expected: `Tests: 64 passed` (API) and `Tests  52 passed` (web).
+Unit and component tests for the API and the website. Expected: `Tests: 76 passed` (API) and `Tests  71 passed` (web).
 
 ```powershell
 npm run test:e2e
 ```
 
-End-to-end tests. They automatically create and use a separate database called `worksync_test`, so your real data is never touched. Expected: `Tests: 212 passed`. Docker (Postgres **and MinIO**) must be running; attachment tests use a separate bucket, `worksync-test-files`, that is emptied before each run.
+End-to-end tests. They automatically create and use a separate database called `worksync_test`, so your real data is never touched. Expected: `Tests: 234 passed`. Docker (Postgres **and MinIO**) must be running; attachment tests use a separate bucket, `worksync-test-files`, that is emptied before each run.
 
 ## 3c. Useful commands
 

@@ -32,6 +32,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { useUser } from '@/features/auth/use-auth';
 import { useOrg } from '@/features/organizations/org-context';
 import { useMembers } from '@/features/organizations/use-organizations';
+import { useOthersHere } from '@/features/realtime/presence-context';
+import { syncDraft } from '@/lib/draft-sync';
 import { PRIORITY_LABELS, STATUS_LABELS, formatDay, initials, relativeTime } from '@/lib/task-meta';
 import { toastError } from '@/lib/toast-error';
 import { AttachmentsSection } from './attachments-section';
@@ -291,21 +293,27 @@ function TaskBody({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tab, setTab] = useState('comments');
   const [dependencyChoice, setDependencyChoice] = useState('');
-  // If the task changes on the server (for example someone else renamed it), follow it.
+  // If the task changes on the server (someone else edited it, shown live), follow it, but never
+  // overwrite text this person is in the middle of typing.
   const [seenTitle, setSeenTitle] = useState(task.title);
   if (seenTitle !== task.title) {
     setSeenTitle(task.title);
-    setTitle(task.title);
+    setTitle(syncDraft(title, seenTitle, task.title).draft);
   }
   const [seenDescription, setSeenDescription] = useState(task.description ?? '');
+  const [descriptionConflict, setDescriptionConflict] = useState(false);
   if (seenDescription !== (task.description ?? '')) {
+    const synced = syncDraft(description, seenDescription, task.description ?? '');
     setSeenDescription(task.description ?? '');
-    setDescription(task.description ?? '');
+    setDescription(synced.draft);
+    if (synced.conflict) setDescriptionConflict(true);
   }
+  const othersViewing = useOthersHere().filter((u) => u.taskId === task.id);
 
   const save = (input: Parameters<typeof m.update.mutate>[0]) =>
     m.update.mutate(input, { onError: toastError });
   const descriptionDirty = description !== (task.description ?? '');
+  if (descriptionConflict && !descriptionDirty) setDescriptionConflict(false);
   const assigneeIds = task.assignees.map((a) => a.id);
   const labelIds = task.labels.map((l) => l.id);
   const dependencyCandidates = (siblings?.items ?? []).filter(
@@ -323,6 +331,12 @@ function TaskBody({
             </button>
           )}
         </p>
+        {othersViewing.length > 0 && (
+          <p role="status" className="text-sm text-sky-700">
+            {othersViewing.map((u) => u.name).join(', ')}{' '}
+            {othersViewing.length === 1 ? 'is' : 'are'} also viewing this task
+          </p>
+        )}
         <SheetTitle className="sr-only">{task.title}</SheetTitle>
         <SheetDescription className="sr-only">Task details</SheetDescription>
         <Input
@@ -516,6 +530,12 @@ function TaskBody({
             placeholder={canWrite ? 'Add more detail…' : 'No description'}
             onChange={(e) => setDescription(e.target.value)}
           />
+          {descriptionDirty && descriptionConflict && (
+            <p role="alert" className="mt-2 text-sm text-amber-700">
+              Someone else changed this description while you were editing. Saving will replace
+              their change; Cancel shows theirs.
+            </p>
+          )}
           {descriptionDirty && canWrite && (
             <div className="mt-2 flex gap-2">
               <Button

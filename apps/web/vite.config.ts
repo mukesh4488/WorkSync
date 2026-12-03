@@ -19,7 +19,7 @@ export default defineConfig({
     strictPort: true,
     // The browser talks to the SAME origin (localhost:5173); Vite forwards /api to the backend.
     // This keeps login cookies first-party, exactly like a production setup behind one domain.
-    proxy: { '/api': { target: 'http://localhost:4000', changeOrigin: false } },
+    proxy: { '/api': { target: 'http://localhost:4000', changeOrigin: false, ws: true } },
   },
   test: {
     environment: 'jsdom',

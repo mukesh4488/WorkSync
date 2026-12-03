@@ -2,6 +2,7 @@ import { Loader2 } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import { Link, Outlet, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { RealtimeProvider } from '@/features/realtime/realtime-provider';
 import { buildOrgContext, OrgContext } from './org-context';
 import { useOrganizations } from './use-organizations';
 import { useWorkspaceStore } from './workspace-store';
@@ -56,7 +57,9 @@ export function OrgLayout() {
 
   return (
     <OrgContext.Provider value={value}>
-      <Outlet />
+      <RealtimeProvider key={value.org.id} orgId={value.org.id}>
+        <Outlet />
+      </RealtimeProvider>
     </OrgContext.Provider>
   );
 }

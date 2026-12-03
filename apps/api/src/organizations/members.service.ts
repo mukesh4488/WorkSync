@@ -14,12 +14,14 @@ import {
 import { AuditService } from '../common/audit/audit.service';
 import type { OrgContext } from '../common/authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 
 @Injectable()
 export class MembersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   async list(organizationId: string): Promise<MemberDto[]> {
@@ -95,6 +97,7 @@ export class MembersService {
       throw new ForbiddenException('You cannot remove this member');
     }
     await this.prisma.organizationMember.delete({ where: { id: target.id } });
+    await this.realtime.evictUser(ctx.organizationId, targetUserId); // stop live updates at once
     await this.audit.record({
       action: 'member.removed',
       actorId: ctx.userId,

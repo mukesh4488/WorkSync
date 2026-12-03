@@ -5,6 +5,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Env } from '../config/env';
 import { AuditService } from '../common/audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 
 export interface SessionMeta {
   ip?: string;
@@ -31,6 +32,7 @@ export class TokenService {
     private readonly config: ConfigService<Env, true>,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   signAccessToken(userId: string): Promise<string> {
@@ -137,5 +139,6 @@ export class TokenService {
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    await this.realtime.disconnectUser(userId); // also close their live connections
   }
 }

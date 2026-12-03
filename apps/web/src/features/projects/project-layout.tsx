@@ -5,7 +5,12 @@ import { Link, NavLink, Outlet, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useUser } from '@/features/auth/use-auth';
 import { useOrg } from '@/features/organizations/org-context';
+import { PresenceContext } from '@/features/realtime/presence-context';
+import { LiveStatus, PresenceAvatars } from '@/features/realtime/presence-ui';
+import { useRealtime } from '@/features/realtime/realtime-context';
+import { useProjectPresence } from '@/features/realtime/use-project-presence';
 import { ApiError } from '@/lib/api';
 import { PROJECT_STATUS_LABELS } from '@/lib/task-meta';
 import { cn } from '@/lib/utils';
@@ -30,6 +35,13 @@ export function ProjectLayout() {
   const { data: project, isPending, error } = useProject(org.id, projectId);
   const { taskId, openTask } = useTaskFilters();
   const [creating, setCreating] = useState(false);
+  const me = useUser();
+  const realtime = useRealtime();
+  const everyoneHere = useProjectPresence(org.id, projectId, taskId);
+  const othersHere = useMemo(
+    () => everyoneHere.filter((u) => u.id !== me.id),
+    [everyoneHere, me.id],
+  );
 
   const value: ProjectContextValue | null = useMemo(
     () =>
@@ -71,63 +83,67 @@ export function ProjectLayout() {
   const base = `${basePath}/projects/${project.id}`;
   return (
     <ProjectContext.Provider value={value}>
-      <PageHeader
-        title={project.name}
-        breadcrumbs={[{ label: 'Projects', to: `${basePath}/projects` }, { label: project.key }]}
-        description={project.description ?? undefined}
-        actions={
-          <>
-            <Badge variant="secondary">{project.key}</Badge>
-            <Badge variant="outline">{PROJECT_STATUS_LABELS[project.status]}</Badge>
-            {value.canWrite && (
-              <Button onClick={() => setCreating(true)}>
-                <Plus /> New task
-              </Button>
-            )}
-          </>
-        }
-      />
-      {project.archivedAt && (
-        <div
-          role="status"
-          className="mb-4 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900"
-        >
-          <Archive className="size-4 shrink-0" aria-hidden />
-          This project is archived and read-only.
-          {value.canManage && <> Restore it in Settings to make changes.</>}
-        </div>
-      )}
+      <PresenceContext.Provider value={othersHere}>
+        <PageHeader
+          title={project.name}
+          breadcrumbs={[{ label: 'Projects', to: `${basePath}/projects` }, { label: project.key }]}
+          description={project.description ?? undefined}
+          actions={
+            <>
+              <PresenceAvatars users={othersHere} />
+              {realtime && <LiveStatus status={realtime.status} />}
+              <Badge variant="secondary">{project.key}</Badge>
+              <Badge variant="outline">{PROJECT_STATUS_LABELS[project.status]}</Badge>
+              {value.canWrite && (
+                <Button onClick={() => setCreating(true)}>
+                  <Plus /> New task
+                </Button>
+              )}
+            </>
+          }
+        />
+        {project.archivedAt && (
+          <div
+            role="status"
+            className="mb-4 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900"
+          >
+            <Archive className="size-4 shrink-0" aria-hidden />
+            This project is archived and read-only.
+            {value.canManage && <> Restore it in Settings to make changes.</>}
+          </div>
+        )}
 
-      <nav aria-label="Project views" className="mb-5 flex gap-1 overflow-x-auto border-b">
-        <NavLink to={`${base}/overview`} className={tabClass}>
-          Overview
-        </NavLink>
-        <NavLink to={`${base}/board`} className={tabClass}>
-          Board
-        </NavLink>
-        <NavLink to={`${base}/list`} className={tabClass}>
-          List
-        </NavLink>
-        <NavLink to={`${base}/calendar`} className={tabClass}>
-          Calendar
-        </NavLink>
-        <NavLink to={`${base}/activity`} className={tabClass}>
-          Activity
-        </NavLink>
-        <NavLink to={`${base}/settings`} className={tabClass}>
-          Settings
-        </NavLink>
-      </nav>
+        <nav aria-label="Project views" className="mb-5 flex gap-1 overflow-x-auto border-b">
+          <NavLink to={`${base}/overview`} className={tabClass}>
+            Overview
+          </NavLink>
+          <NavLink to={`${base}/board`} className={tabClass}>
+            Board
+          </NavLink>
+          <NavLink to={`${base}/list`} className={tabClass}>
+            List
+          </NavLink>
+          <NavLink to={`${base}/calendar`} className={tabClass}>
+            Calendar
+          </NavLink>
+          <NavLink to={`${base}/activity`} className={tabClass}>
+            Activity
+          </NavLink>
+          <NavLink to={`${base}/settings`} className={tabClass}>
+            Settings
+          </NavLink>
+        </nav>
 
-      <Outlet />
+        <Outlet />
 
-      <TaskSheet taskId={taskId} onOpen={openTask} />
-      <CreateTaskDialog
-        open={creating}
-        onOpenChange={setCreating}
-        projectId={project.id}
-        onCreated={(id) => openTask(id)}
-      />
+        <TaskSheet taskId={taskId} onOpen={openTask} />
+        <CreateTaskDialog
+          open={creating}
+          onOpenChange={setCreating}
+          projectId={project.id}
+          onCreated={(id) => openTask(id)}
+        />
+      </PresenceContext.Provider>
     </ProjectContext.Provider>
   );
 }

@@ -17,7 +17,9 @@
     "@nestjs/core": "^11.2.12",
     "@nestjs/jwt": "^11.0.2",
     "@nestjs/platform-express": "^11.2.12",
+    "@nestjs/platform-socket.io": "^11.2.12",
     "@nestjs/throttler": "^6.8.0",
+    "@nestjs/websockets": "^11.2.12",
     "@worksync/database": "^0.1.0",
     "@worksync/shared": "^0.1.0",
     "argon2": "^0.45.2",
@@ -28,6 +30,7 @@
     "pino-http": "^11.0.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -45,6 +48,7 @@
     "jest": "^30.5.2",
     "pg": "^8.23.1",
     "pino-pretty": "^13.2.0",
+    "socket.io-client": "^4.8.4",
     "supertest": "^7.3.2",
     "ts-jest": "^29.4.15",
     "typescript": "^5.9.3"

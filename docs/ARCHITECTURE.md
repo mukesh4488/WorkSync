@@ -67,6 +67,7 @@ Files ──▶ S3-compatible storage (MinIO locally)
 
 ## 5. Real-time design
 
+- **Implemented (Phase 6, ADR-025):** Socket.IO in `api` at `/api/v1/socket.io`; rooms `org:{id}`, `project:{id}`, `user:{id}`; events `org:changed` (ids only), `presence:update`, `org:evicted`; browser messages `org:join`, `project:join`, `project:leave`, `presence:focus` (all acknowledged). Redis adapter and `channel:` rooms are not built yet.
 - **Socket.IO** (in `api`): authenticated on connect via cookie. Rooms: `org:{id}`, `project:{id}`, `channel:{id}`, `user:{id}`. Join is allowed only after a permission check. Redis adapter enables multiple API instances.
 - **Yjs / Hocuspocus** (in `collaboration`): `onAuthenticate` checks session + document permission. State stored as binary Yjs update in `Document`; periodic `DocumentVersion` snapshots for history/restore. Awareness protocol provides presence and live cursors. Offline edits merge on reconnect (CRDT).
 

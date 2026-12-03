@@ -6,7 +6,7 @@ Rule: a feature moves to **Completed** only after it has been tested.
 
 ## Current phase
 
-**Phase 5 — Projects and tasks, including file attachments: implemented and tested. Awaiting owner review.** (Attachments are not committed yet.)
+**Phase 6 (first slice) — live updates and presence: implemented and tested. Awaiting owner review.** Phase 5 (projects, tasks, attachments) is complete and committed. The rest of Phase 6 (shared documents with Yjs/Tiptap) is not started; see below.
 
 ## Completed features (tested)
 
@@ -41,17 +41,24 @@ _Backend:_ upload, download and delete on tasks. 10 MB and 25-per-task limits; f
 
 _Frontend:_ Attachments section in the task panel (file picker and drag and drop, early size/type warnings, download under the real name, delete with confirmation), paperclip count on cards.
 
+**Phase 6 — live updates and presence** (ADR-025)
+
+_Backend:_ Socket.IO connection at `/api/v1/socket.io`, signed in with the same login cookie (refused without a valid session, for deactivated accounts, and from other websites' pages). Rooms for organizations and projects, joined only after a database membership check. Every successful change under `/organizations/:orgId/...` announces "something changed" (ids only, no data) to the people watching that organization. Presence: who is looking at which project and which task. Access removal is immediate (removed or leaving members, deleted organizations, password change/deactivation close live connections). Message validation and a flood guard.
+
+_Frontend:_ the board, list, calendar, task panel, activity and dashboard update by themselves when someone else changes something (bursts are merged into one refresh; missed changes are caught up after a reconnect). "Live / Reconnecting" indicator, avatars of the other people in the project, "X is also viewing this task" in the task panel, and text you are typing is never overwritten by someone else's edit (you get a warning instead).
+
 ## In progress
 
 Nothing.
 
 ## Deferred / not done in Phase 5
 
-- **Real-time board updates** — the board refreshes after actions and when the window regains focus; live updates for other users arrive with Socket.IO in Phase 6.
+- **Shared documents (Yjs/Tiptap, live cursors, offline merge)** — the remaining part of Phase 6. Needs the separate collaboration server (`apps/collaboration`); not started.
 - **Mentions and notifications** for comments/assignments — Phases 7 and 11.
 
 ## Known bugs / limitations
 
+- Live updates: one API server only (rooms and presence live in memory; several servers need the Redis adapter, ADR-025); a person added to an organization through an invitation sees the change on their next page load, not live; each change refreshes the whole organization's open screens (simple and safe, not the most economical).
 - Attachments: no malware scanning, no storage quota per organization, no image thumbnails/preview (files download only); an interrupted delete can leave an orphaned stored file (harmless, unreachable).
 - Invitation links must be shared by hand; emails are not verified (Phase 11).
 - Rate limiter is in-memory — move to Redis before multiple API instances (ADR-015).
@@ -68,12 +75,16 @@ Nothing.
 
 | Suite                              | Command            | Result                      |
 | ---------------------------------- | ------------------ | --------------------------- |
-| API unit (10 suites)               | `npm test`         | **64 passed**               |
-| Web unit/component (10 files)      | `npm test`         | **52 passed**               |
-| API end-to-end (7 suites, test DB) | `npm run test:e2e` | **212 passed**              |
+| API unit (12 suites)               | `npm test`         | **76 passed**               |
+| Web unit/component (13 files)      | `npm test`         | **71 passed**               |
+| API end-to-end (8 suites, test DB) | `npm run test:e2e` | **234 passed**              |
 | Lint, format, type-check, build    | `npm run lint` etc | pass (all three workspaces) |
 
 **Phase 5 end-to-end coverage (86 tests):** project permissions, key rules, statistics from real tasks, archive/delete safeguards, **14 outsider probes per area** (projects and tasks), cross-organization access through your own URL, concurrent task numbering, Kanban moves including **45 insertions forcing renumbering**, dependency cycle detection (direct and indirect), filters/search/sort/pagination, comments permissions, archived read-only behavior.
+
+**Live-updates coverage:** 22 end-to-end tests with real Socket.IO connections (no cookie / forged cookie / other website / deactivated account refused; non-members and wrong-organization projects get the same "not found" as a missing id; announcements reach watchers but never outsiders or people who did not join; announcements carry ids only; reads and refused or failed changes announce nothing; presence shows each person once, follows project and task, and drops on disconnect; removed members stop receiving at once; password change closes connections; flooding is cut off). Checked by deliberately breaking the membership check and the removal step (tests failed as they should). 12 API unit tests (presence, cookie reading) and 19 web tests (connection handling, merged refreshes, reconnect catch-up, session renewal, presence, draft protection).
+
+**Manual browser check (2026-12-03), all worked:** with one person signed in in the browser and a second person acting from a script: the "Live" indicator appeared; the second person's avatar appeared and the "also viewing this task" note showed; a task created by the other person appeared on the board by itself; a task they moved changed column by itself; while text was being typed in the description, the other person's edit did not overwrite it and the warning appeared; Cancel then showed their text.
 
 **Attachments coverage:** 28 end-to-end tests against real MinIO (round trip byte-for-byte, disguised files, oversized/empty/too many, traversal names, outsider and cross-organization probes, viewer and permission rules, archived projects, stored-file cleanup on task/project/organization delete); 18 file-validation unit tests (checked by deliberately breaking the code: 7 tests failed as they should); 7 web tests.
 
@@ -91,4 +102,5 @@ Nothing.
 
 ## Next development task
 
+Either finish Phase 6 with **shared documents (Yjs/Tiptap)**, or continue with **Phase 7** (comments with mentions, notifications).
 **Phase 6 — real-time collaboration** (Socket.IO, presence, live board updates, then Yjs/Tiptap documents).

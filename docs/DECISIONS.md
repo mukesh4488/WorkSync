@@ -140,6 +140,20 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Decision:** User-typed search text is escaped (`%`, `_`, `\`) before use in a "contains" search. Prisma passes the text to SQL `LIKE` unchanged; without escaping, searching for `%` matched everything (found by an end-to-end test). Queries were already parameterized (no SQL injection); this fixes search correctness.
 
+## ADR-025 — Real-time: "something changed" hints over Socket.IO (2026-12-03)
+
+**Decision:** The API runs a Socket.IO server (same process and port as the REST API, path `/api/v1/socket.io`). It carries **hints, not data**: after any successful change under `/organizations/:orgId/...` an interceptor sends `org:changed` with only ids (organization, project, task, who) to the people watching that organization. Browsers then re-read the data through the normal REST API, which checks permissions on every request.
+
+**Why:** (1) A real-time event can never leak anything the user may not read, because it contains nothing. (2) One interceptor covers every present and future endpoint, so a new feature cannot forget to announce. (3) Optimistic-update and permission logic stay in one place (REST). **Trade-off:** each announcement refreshes the open screens of the organization instead of patching one card; bursts are merged (250 ms) to limit load. Finer-grained updates can use the project/task ids already in the event later.
+
+**Security rules:** the connection signs in with the same HttpOnly login cookie when it is made (no valid session or deactivated account = refused); connections from another website (Origin header) are refused, which stops cross-site hijacking; joining an organization or project room requires a database membership check, and "no access" and "does not exist" give the same answer; incoming messages are validated (Zod), limited to 10 KB, and a connection sending more than 60 messages in 10 seconds is dropped; a removed or departed member, or everyone in a deleted organization, is taken out of the rooms immediately; changing a password or deactivating an account closes that user's live connections; the browser renews an expired session and reconnects.
+
+**Presence:** who is viewing which project and task is held in memory per API server (one person with several tabs counts once). The task shown must belong to the project being watched.
+
+**Editing safety:** text a person is typing is never replaced by another person's live edit; they get a warning, and Cancel shows the other version. Saving is still "last write wins" (documents with real merging come with Yjs).
+
+**Known limits / later:** with more than one API server, rooms and presence need the Socket.IO Redis adapter (Redis is already running); same reasoning as the in-memory rate limiter (ADR-015). Invitations accepted by a new member are not announced to the existing members (that route is outside an organization URL). Yjs/Tiptap documents will use the separate collaboration server.
+
 ## ADR-024 — Task attachments: validation, safe delivery and cleanup (2026-12-03)
 
 **Decision:** Files are stored in S3-compatible storage (ADR-012/013); the database keeps metadata only. Rules, all enforced on the server (the web app only gives early, friendly warnings):

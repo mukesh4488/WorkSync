@@ -13,6 +13,8 @@ import { Env, validateEnv } from './config/env';
 import { HealthController } from './health/health.controller';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { RealtimeCoreModule } from './realtime/realtime.service';
+import { RealtimeModule } from './realtime/realtime.module';
 import { ProjectsModule } from './projects/projects.module';
 import { StorageModule } from './storage/storage.module';
 import { TasksModule } from './tasks/tasks.module';
@@ -56,12 +58,14 @@ import { UsersModule } from './users/users.module';
     }),
     PrismaModule,
     AuditModule,
+    RealtimeCoreModule,
     AuthModule,
     UsersModule,
     OrganizationsModule,
     StorageModule,
     ProjectsModule,
     TasksModule,
+    RealtimeModule,
   ],
   controllers: [HealthController],
   providers: [
