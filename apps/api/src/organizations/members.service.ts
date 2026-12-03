@@ -13,6 +13,8 @@ import {
 } from '@worksync/shared';
 import { AuditService } from '../common/audit/audit.service';
 import type { OrgContext } from '../common/authenticated-request';
+import { ChannelsService } from '../chat/channels.service';
+import { ChatEvents } from '../chat/chat-events';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 
@@ -22,6 +24,8 @@ export class MembersService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly realtime: RealtimeService,
+    private readonly channels: ChannelsService,
+    private readonly chatEvents: ChatEvents,
   ) {}
 
   async list(organizationId: string): Promise<MemberDto[]> {
@@ -97,7 +101,10 @@ export class MembersService {
       throw new ForbiddenException('You cannot remove this member');
     }
     await this.prisma.organizationMember.delete({ where: { id: target.id } });
+    // Out of every channel and conversation of this organization, in the database and live.
+    const left = await this.channels.removeUserFromOrganization(ctx.organizationId, targetUserId);
     await this.realtime.evictUser(ctx.organizationId, targetUserId); // stop live updates at once
+    await this.chatEvents.leftOrganization(ctx.organizationId, targetUserId, left);
     await this.audit.record({
       action: 'member.removed',
       actorId: ctx.userId,

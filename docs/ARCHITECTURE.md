@@ -68,6 +68,7 @@ Files ──▶ S3-compatible storage (MinIO locally)
 ## 5. Real-time design
 
 - **Implemented (Phase 6, ADR-025):** Socket.IO in `api` at `/api/v1/socket.io`; rooms `org:{id}`, `project:{id}`, `user:{id}`; events `org:changed` (ids only), `presence:update`, `org:evicted`; browser messages `org:join`, `project:join`, `project:leave`, `presence:focus` (all acknowledged). Redis adapter and `channel:` rooms are not built yet.
+- **Built in Phase 7 (ADR-027):** `channel:{id}` rooms (joined only after a database check of channel access), and the browser messages `chat:join`, `chat:leave`, `chat:typing`; server events `chat:message` (carries the message, sent only to that channel's room), `chat:typing`, `chat:channels` (ids only), `chat:online`, `chat:evicted`.
 - **Socket.IO** (in `api`): authenticated on connect via cookie. Rooms: `org:{id}`, `project:{id}`, `channel:{id}`, `user:{id}`. Join is allowed only after a permission check. Redis adapter enables multiple API instances.
 - **Implemented (Phase 6, ADR-026):** the Hocuspocus server in `apps/collaboration` (port 4001, reached by the browser at `/collab`), Tiptap in the browser, document records and versions through the REST API (below).
 - **Yjs / Hocuspocus** (in `collaboration`): `onAuthenticate` checks session + document permission. State stored as binary Yjs update in `Document`; periodic `DocumentVersion` snapshots for history/restore. Awareness protocol provides presence and live cursors. Offline edits merge on reconnect (CRDT).
@@ -155,6 +156,26 @@ All under `/api/v1/organizations/:orgId/documents`. Non-members get 404; ids are
 | `GET /documents/:id`, `…/versions`, `…/versions/:vid` | any member                                   |
 | `POST /documents`, `PATCH /documents/:id`             | `content:write`; 409 in an archived project  |
 | `DELETE /documents/:id` (soft delete)                 | `content:write` + author or `project:manage` |
+
+### 9e. Chat API (Phase 7, built)
+
+All under `/api/v1/organizations/:orgId`. Non-members of the organization get 404. Channel ids are always looked up together with the organization AND the caller's access: a private channel or direct message the caller is not part of answers **404, exactly like a missing id**. Rules in ADR-027.
+
+| Method and path                                                      | Perm / rule                                                                          |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `GET /channels` (`scope=mine\|browse`)                               | any member; shows public channels, plus private ones and DMs they are in             |
+| `POST /channels`                                                     | `content:write`; public or private; the creator becomes channel owner                |
+| `GET /channels/:id`, `GET /channels/:id/members`                     | channel access (public: any member; private/DM: members only)                        |
+| `PATCH /channels/:id`                                                | channel owner; org Owner/Admin for public channels                                   |
+| `DELETE /channels/:id`                                               | channel owner; org Owner/Admin for public channels (audited); never a direct message |
+| `POST /channels/:id/join`, `POST /channels/:id/leave`                | join: public only, `content:write`; leave: not a DM                                  |
+| `POST /channels/:id/members`, `DELETE /channels/:id/members/:userId` | channel owner, private channels (public channels are joined by oneself)              |
+| `POST /direct-messages` (`{ userId }`)                               | `content:write`; finds or creates the one DM with that person                        |
+| `GET /channels/:id/messages` (`before`, `limit`, `parentId`)         | channel access; newest first, cursor pagination; `parentId` lists a thread           |
+| `POST /channels/:id/messages` (`body`, `parentId?`, `mentions?`)     | `content:write` + channel member; 30 per minute                                      |
+| `PATCH /channels/:id/messages/:messageId`                            | `content:write` + author                                                             |
+| `DELETE /channels/:id/messages/:messageId`                           | author, channel owner, or org Owner/Admin in public channels                         |
+| `POST /channels/:id/read`                                            | channel member; marks everything up to now as read                                   |
 
 Attachments are stored in S3-compatible storage (`StorageService`); the database row holds only metadata and a generated key. Details and the security rules are in ADR-024.
 

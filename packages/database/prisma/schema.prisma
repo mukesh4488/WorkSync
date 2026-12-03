@@ -83,6 +83,12 @@ model User {
   createdDocuments Document[]        @relation("DocumentCreator")
   savedVersions    DocumentVersion[] @relation("VersionAuthor")
 
+  // Team communication (Phase 7)
+  createdChannels    Channel[]        @relation("ChannelCreator")
+  channelMemberships ChannelMember[]
+  messages           Message[]        @relation("MessageAuthor")
+  messageMentions    MessageMention[]
+
   @@map("users")
 }
 
@@ -126,6 +132,7 @@ model Organization {
   activities  Activity[]
 
   documents Document[]
+  channels  Channel[]
 
   @@index([ownerId])
   @@map("organizations")
@@ -179,6 +186,7 @@ model Workspace {
   projects     Project[]
 
   documents Document[]
+  channels  Channel[]
 
   @@unique([organizationId, slug])
   @@map("workspaces")
@@ -462,4 +470,99 @@ model DocumentVersion {
 
   @@index([documentId, createdAt])
   @@map("document_versions")
+}
+
+// ------------------------------------------------------------------------------------------------
+// Team communication (Phase 7). Access rules: ADR-027 in docs/DECISIONS.md.
+// ------------------------------------------------------------------------------------------------
+
+enum ChannelType {
+  PUBLIC // every organization member can read it; people join to post
+  PRIVATE // only its members can see that it exists
+  DIRECT // exactly two people
+}
+
+enum ChannelMemberRole {
+  OWNER
+  MEMBER
+}
+
+/// A conversation. Direct messages belong to the organization (no workspace) and have no name.
+model Channel {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  organizationId String      @db.Uuid
+  workspaceId    String?     @db.Uuid // null for direct messages
+  type           ChannelType
+  name           String? // null for direct messages
+  nameKey        String? // lower-cased name; unique per workspace; null for direct messages
+  description    String?
+  dmKey          String? // the two user ids, sorted and joined; unique per organization; null for channels
+  createdById    String      @db.Uuid
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @db.Timestamptz(3)
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace?      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy    User            @relation("ChannelCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  members      ChannelMember[]
+  messages     Message[]
+
+  @@unique([id, organizationId]) // target of messages' composite foreign key (a message cannot name another organization)
+  @@unique([workspaceId, nameKey])
+  @@unique([organizationId, dmKey])
+  @@index([organizationId, type])
+  @@map("channels")
+}
+
+/// Who belongs to a channel. The row is deleted when access ends, so access can never linger.
+model ChannelMember {
+  channelId  String            @db.Uuid
+  userId     String            @db.Uuid
+  role       ChannelMemberRole @default(MEMBER)
+  lastReadAt DateTime?         @db.Timestamptz(3)
+  joinedAt   DateTime          @default(now()) @db.Timestamptz(3)
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, userId])
+  @@index([userId])
+  @@map("channel_members")
+}
+
+/// A chat message (plain text). A reply (parentId) must belong to the SAME channel as its parent:
+/// the composite foreign key makes the database refuse anything else.
+model Message {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @db.Uuid
+  channelId      String    @db.Uuid
+  authorId       String    @db.Uuid
+  body           String // erased (empty) when the message is deleted
+  parentId       String?   @db.Uuid
+  editedAt       DateTime? @db.Timestamptz(3)
+  deletedAt      DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  channel  Channel          @relation(fields: [channelId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  author   User             @relation("MessageAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  parent   Message?         @relation("MessageThread", fields: [parentId, channelId], references: [id, channelId], onDelete: Cascade)
+  replies  Message[]        @relation("MessageThread")
+  mentions MessageMention[]
+
+  @@unique([id, channelId])
+  @@index([channelId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([parentId, createdAt])
+  @@map("messages")
+}
+
+model MessageMention {
+  messageId String @db.Uuid
+  userId    String @db.Uuid
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@index([userId])
+  @@map("message_mentions")
 }

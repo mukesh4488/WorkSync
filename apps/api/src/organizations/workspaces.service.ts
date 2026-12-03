@@ -3,6 +3,7 @@ import { Prisma, type Workspace } from '@worksync/database';
 import type { CreateWorkspaceInput, UpdateWorkspaceInput, WorkspaceDto } from '@worksync/shared';
 import { AuditService } from '../common/audit/audit.service';
 import type { OrgContext } from '../common/authenticated-request';
+import { ChatEvents } from '../chat/chat-events';
 import { PrismaService } from '../prisma/prisma.service';
 import { randomSuffix, slugify } from './slug.util';
 
@@ -21,6 +22,7 @@ export class WorkspacesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly chatEvents: ChatEvents,
   ) {}
 
   async list(organizationId: string): Promise<WorkspaceDto[]> {
@@ -111,7 +113,13 @@ export class WorkspacesService {
     if (count <= 1) {
       throw new ConflictException('An organization must keep at least one workspace');
     }
+    // Its channels disappear with it (database cascade): remember them to close their live rooms.
+    const channels = await this.prisma.channel.findMany({
+      where: { workspaceId: ws.id },
+      select: { id: true, type: true },
+    });
     await this.prisma.workspace.delete({ where: { id: ws.id } });
+    await this.chatEvents.channelsRemoved(ctx.organizationId, channels);
     await this.audit.record({
       action: 'workspace.deleted',
       actorId: ctx.userId,

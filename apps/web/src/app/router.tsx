@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-do
 import { AppShell } from '@/components/layout/app-shell';
 import { ComingSoon } from '@/components/layout/coming-soon';
 import { EXTRA_PLANNED_ROUTES, NAV_ITEMS } from '@/components/layout/nav-config';
+import { ChatPage } from '@/features/chat/chat-page';
 import { DocumentPage } from '@/features/documents/document-page';
 import { DocumentsPage } from '@/features/documents/documents-page';
 import { ForgotPasswordPage } from '@/features/auth/forgot-password-page';
@@ -92,6 +93,8 @@ export const router = createBrowserRouter([
               { path: 'my-tasks', element: <MyTasksPage /> },
               { path: 'documents', element: <DocumentsPage /> },
               { path: 'documents/:docId', element: <DocumentPage /> },
+              { path: 'messages', element: <ChatPage /> },
+              { path: 'messages/:channelId', element: <ChatPage /> },
               { path: 'projects', element: <ProjectsPage /> },
               {
                 path: 'projects/:projectId',

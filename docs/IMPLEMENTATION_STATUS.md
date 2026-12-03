@@ -6,7 +6,9 @@ Rule: a feature moves to **Completed** only after it has been tested.
 
 ## Current phase
 
-**Phase 6 — real-time collaboration: implemented and tested (live updates and presence committed; shared documents not committed yet). Awaiting owner review.**
+**Phase 7 — team communication (channels, direct messages, threads): complete and committed locally (not pushed).** Phase 6 (real-time collaboration) is committed; its per-document permissions and document comments are deliberately deferred until after Phase 7.
+
+_Phase numbers follow `PROJECT_ROADMAP.md` (the authority): 7 Team communication · 8 Sprints and resources · 9 GitHub · 10 Workflow automation · 11 Notifications. Earlier notes that called "comments, mentions and notifications" Phase 7, or put chat in Phase 8, were wrong and have been corrected._
 
 ## Completed features (tested)
 
@@ -57,14 +59,29 @@ _API:_ document list (search, workspace/project filters, pagination), open, crea
 
 _Frontend:_ **Documents** page (list, search, create with optional project), editor with toolbar (headings, bold/italic/strike/code, lists, quote, undo/redo), live changes and cursors of other people with their real names, presence avatars, an honest save status ("All changes saved", "Saving…", "Offline…", "View only"), version history panel (save a named version, restore an older one for everyone; the current content is saved first), rename, delete, read-only presentation.
 
+**Phase 7 — team communication** (ADR-027)
+
+_Database:_ migration `add_chat` (additive): `channels`, `channel_members`, `messages`, `message_mentions` and their enums. The database itself enforces the shape of a channel (CHECK), that a reply points to a top-level message of the same channel (composite foreign key), that a message belongs to a channel of the same organization, one direct message per pair of people, and unique channel names per workspace. No existing table was changed.
+
+_Backend:_ public channels, private channels and two-person direct messages; browse, join, leave, rename, delete; private-channel owner adds and removes members (owner passes on when the last owner leaves); messages with threads (one level), edit, delete (text erased at once), cursor-paged history, mentions (only channel members), unread counts and mark-read. A channel you may not see answers 404 like a missing one; Viewers cannot write; org Owners and Admins cannot read or change private channels or others' direct messages. Leaving or being removed from the organization removes channel access immediately. Live: `channel:{id}` rooms joined only after the same access check, `chat:message` (data), typing indicators (rate limited), online status, `chat:evicted` when access ends (live connections are removed from the room at once). Message POST is rate limited. Channel changes are audited.
+
+_Frontend:_ **Messages** page: channel and direct-message list with unread badges and online dots, browse/join, new channel and new message dialogs, conversation view with day separators, grouped messages, "load earlier", edit/delete (buttons only where allowed), threads panel, composer (Enter sends, @mention suggestions from channel members only, plain text), typing indicator, channel details (members, rename, add/remove people, leave, delete), unavailable-conversation state, mobile list/view switching. Messages are always displayed as text.
+
+_Tests added:_ API unit 35 (access policy 30, online tracker 5), e2e 101 (channels 37, messages 37, chat real-time with real sockets 27), web 51. Privacy and revocation were checked by mutation: each deliberate break (channel visibility, org-removal cleanup, message lookup ignoring the channel, mention filter, delete keeping text, list visibility, room join check, room eviction, typing check, room drop on org removal) was caught by a test. Full results: API unit 111, API e2e 333 pass, web 126, collaboration 26; typecheck, lint, format and build clean.
+
+_Not run here:_ the 19 e2e tests that need a MinIO storage server (all of `attachments.e2e-spec.ts` and the "uploads" real-time test) fail in this environment only because MinIO is not running; they are unrelated to Phase 7 and passed in earlier sessions.
+
+_Known limits:_ one API server (rooms and online status are in memory); no message search; no unread badge on the sidebar Messages item; mentions are stored but notify nobody (Phase 11); a browser joins the live rooms of at most 150 of its own conversations; private-channel content is not recoverable by admins (deliberate).
+
 ## In progress
 
-Nothing.
+Nothing. Phase 7 is finished; the next task is below.
 
-## Deferred / not done in Phase 5
+## Deferred (Phase 6 gaps, to be done after Phase 7)
 
 - **Per-document sharing** (`DocumentPermission`), **comments on documents**, a trash/recovery screen for deleted documents, image and file embedding in documents, searching inside document text — not built yet. Today everyone in the organization can read every document and everyone except Viewers can edit it.
-- **Mentions and notifications** for comments/assignments — Phases 7 and 11.
+- **Mentions and notifications** for comments, assignments and chat — notifications are Phase 11. Phase 7 stores chat mentions but sends no notifications.
+- **Chat items outside the Phase 7 scope:** file attachments in messages, group conversations (more than two people in a direct message), searching message text, emoji reactions. No phase is assigned to them yet.
 
 ## Known bugs / limitations
 
@@ -118,4 +135,4 @@ Nothing.
 
 ## Next development task
 
-**Phase 7** — comments with mentions and notifications (including comments on documents and per-document sharing), or **Phase 8** — messaging channels. Recommended: Phase 7.
+The Phase 6 gaps (per-document permissions, document comments), then **Phase 8 — sprints and resources** per the roadmap.

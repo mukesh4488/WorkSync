@@ -1,7 +1,9 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { Observable, tap } from 'rxjs';
 import type { AuthenticatedRequest } from '../common/authenticated-request';
 import { RealtimeService } from './realtime.service';
+import { SKIP_ORG_HINT_KEY } from './skip-org-hint.decorator';
 
 const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -14,12 +16,20 @@ const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  */
 @Injectable()
 export class RealtimeInterceptor implements NestInterceptor {
-  constructor(private readonly realtime: RealtimeService) {}
+  constructor(
+    private readonly realtime: RealtimeService,
+    private readonly reflector: Reflector,
+  ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     if (context.getType() !== 'http') return next.handle();
     const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
     if (READ_ONLY_METHODS.has(req.method)) return next.handle();
+    const skip = this.reflector.getAllAndOverride<boolean | undefined>(SKIP_ORG_HINT_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (skip) return next.handle();
 
     return next.handle().pipe(
       tap(() => {

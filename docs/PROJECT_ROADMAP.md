@@ -26,6 +26,12 @@ Size: S small · M medium · L large · XL very large.
 | 15    | Deployment                  | Production Docker, env config, migrations, health checks, logging                                                                       | Deployed app verified                    | L    |
 | 16    | Final documentation         | README, ER diagram, API docs, screenshots, demo script, limitations                                                                     | Fresh clone runs                         | M    |
 
+## Scope notes (kept in step with reality)
+
+- **Phase 6** shipped live updates, presence, shared documents and version history. **Per-document permissions and document comments were deferred** and are scheduled right after Phase 7.
+- **Phase 7** delivers public and private channels, direct messages between two people, threads, typing indicators, online status, paginated history, unread counts and the privacy tests. **Not in Phase 7:** message file attachments, group conversations of more than two people in a direct message, searching message text, emoji reactions. Mentions are saved with the message; **sending notifications about them is Phase 11.**
+- Phase numbers in every document follow this table.
+
 ## Risk-driven ordering notes
 
 - Auth and tenant isolation come before any feature so every later module inherits them.

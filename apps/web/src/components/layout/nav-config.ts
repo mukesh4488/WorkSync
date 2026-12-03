@@ -47,14 +47,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Messages',
     to: '/messages',
     icon: MessageSquare,
-    status: 'planned',
-    phase: 7,
-    summary: 'Team channels and direct messages.',
-    planned: [
-      'Public and private channels',
-      'Threads and mentions',
-      'Typing indicators and presence',
-    ],
+    status: 'ready',
   },
   {
     label: 'Sprints',

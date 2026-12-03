@@ -16,6 +16,8 @@ import type {
 import { PasswordConfirmationService } from '../auth/password-confirmation.service';
 import { AuditService } from '../common/audit/audit.service';
 import type { OrgContext } from '../common/authenticated-request';
+import { ChannelsService } from '../chat/channels.service';
+import { ChatEvents } from '../chat/chat-events';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
@@ -29,6 +31,8 @@ export class OrganizationsService {
     private readonly audit: AuditService,
     private readonly storage: StorageService,
     private readonly realtime: RealtimeService,
+    private readonly channels: ChannelsService,
+    private readonly chatEvents: ChatEvents,
   ) {}
 
   /** Creates an organization, makes the creator its Owner, and adds a default "General" workspace. */
@@ -222,7 +226,9 @@ export class OrganizationsService {
     await this.prisma.organizationMember.delete({
       where: { organizationId_userId: { organizationId: ctx.organizationId, userId: ctx.userId } },
     });
+    const left = await this.channels.removeUserFromOrganization(ctx.organizationId, ctx.userId);
     await this.realtime.evictUser(ctx.organizationId, ctx.userId);
+    await this.chatEvents.leftOrganization(ctx.organizationId, ctx.userId, left);
     await this.audit.record({
       action: 'member.left',
       actorId: ctx.userId,

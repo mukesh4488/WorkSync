@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
 import { LoggerModule } from 'nestjs-pino';
 import path from 'node:path';
+import { ChatModule } from './chat/chat.module';
 import { AuthModule } from './auth/auth.module';
 import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { AuditModule } from './common/audit/audit.service';
@@ -67,6 +68,7 @@ import { UsersModule } from './users/users.module';
     ProjectsModule,
     TasksModule,
     DocumentsModule,
+    ChatModule,
     RealtimeModule,
   ],
   controllers: [HealthController],
