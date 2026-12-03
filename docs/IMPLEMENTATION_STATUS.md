@@ -6,7 +6,7 @@ Rule: a feature moves to **Completed** only after it has been tested.
 
 ## Current phase
 
-**Phase 6 (first slice) — live updates and presence: implemented and tested. Awaiting owner review.** Phase 5 (projects, tasks, attachments) is complete and committed. The rest of Phase 6 (shared documents with Yjs/Tiptap) is not started; see below.
+**Phase 6 — real-time collaboration: implemented and tested (live updates and presence committed; shared documents not committed yet). Awaiting owner review.**
 
 ## Completed features (tested)
 
@@ -47,17 +47,28 @@ _Backend:_ Socket.IO connection at `/api/v1/socket.io`, signed in with the same 
 
 _Frontend:_ the board, list, calendar, task panel, activity and dashboard update by themselves when someone else changes something (bursts are merged into one refresh; missed changes are caught up after a reconnect). "Live / Reconnecting" indicator, avatars of the other people in the project, "X is also viewing this task" in the task panel, and text you are typing is never overwritten by someone else's edit (you get a warning instead).
 
+**Phase 6 — shared documents** (ADR-026)
+
+_Database:_ migration `add_documents` (additive): `documents` and `document_versions`.
+
+_Collaboration server (`apps/collaboration`, port 4001):_ Hocuspocus (Yjs) server. Signs people in with the same login cookie; access is decided from the database (organization member with read rights; Viewers and documents of archived projects are read-only; deleted documents and other organizations are refused with the same answer as "not found"); connections from other websites are refused; cursor names are set by the server so nobody can pose as someone else; access is re-checked every 30 seconds and removed or deactivated people are disconnected; saves to PostgreSQL shortly after each edit and when the last person leaves; automatic versions (at most every 10 minutes, only when there is content) and named versions (rate limited); at most 50 versions per document; documents over 5 MB are refused and people disconnected, keeping the last good copy.
+
+_API:_ document list (search, workspace/project filters, pagination), open, create, rename, delete (soft; author or project manager), version list and version content. Same tenant isolation and permission rules as the rest of the API; documents of an archived project are read-only.
+
+_Frontend:_ **Documents** page (list, search, create with optional project), editor with toolbar (headings, bold/italic/strike/code, lists, quote, undo/redo), live changes and cursors of other people with their real names, presence avatars, an honest save status ("All changes saved", "Saving…", "Offline…", "View only"), version history panel (save a named version, restore an older one for everyone; the current content is saved first), rename, delete, read-only presentation.
+
 ## In progress
 
 Nothing.
 
 ## Deferred / not done in Phase 5
 
-- **Shared documents (Yjs/Tiptap, live cursors, offline merge)** — the remaining part of Phase 6. Needs the separate collaboration server (`apps/collaboration`); not started.
+- **Per-document sharing** (`DocumentPermission`), **comments on documents**, a trash/recovery screen for deleted documents, image and file embedding in documents, searching inside document text — not built yet. Today everyone in the organization can read every document and everyone except Viewers can edit it.
 - **Mentions and notifications** for comments/assignments — Phases 7 and 11.
 
 ## Known bugs / limitations
 
+- Documents: one collaboration server only (documents live in its memory while open; several servers need the Hocuspocus Redis extension, ADR-026); no throttling of edit messages per connection yet (only a 2 MB message cap); editing offline in a browser works until the page is closed, but changes are not stored across page reloads (no local database yet); the live "X is viewing this task" and the document presence are separate systems; two tabs of the same person show as two cursors and the person appears in their own tab's list.
 - Live updates: one API server only (rooms and presence live in memory; several servers need the Redis adapter, ADR-025); a person added to an organization through an invitation sees the change on their next page load, not live; each change refreshes the whole organization's open screens (simple and safe, not the most economical).
 - Attachments: no malware scanning, no storage quota per organization, no image thumbnails/preview (files download only); an interrupted delete can leave an orphaned stored file (harmless, unreachable).
 - Invitation links must be shared by hand; emails are not verified (Phase 11).
@@ -76,11 +87,16 @@ Nothing.
 | Suite                              | Command            | Result                      |
 | ---------------------------------- | ------------------ | --------------------------- |
 | API unit (12 suites)               | `npm test`         | **76 passed**               |
-| Web unit/component (13 files)      | `npm test`         | **71 passed**               |
-| API end-to-end (8 suites, test DB) | `npm run test:e2e` | **234 passed**              |
+| Collaboration server (2 suites)    | `npm test`         | **26 passed**               |
+| Web unit/component (14 files)      | `npm test`         | **75 passed**               |
+| API end-to-end (9 suites, test DB) | `npm run test:e2e` | **251 passed**              |
 | Lint, format, type-check, build    | `npm run lint` etc | pass (all three workspaces) |
 
 **Phase 5 end-to-end coverage (86 tests):** project permissions, key rules, statistics from real tasks, archive/delete safeguards, **14 outsider probes per area** (projects and tasks), cross-organization access through your own URL, concurrent task numbering, Kanban moves including **45 insertions forcing renumbering**, dependency cycle detection (direct and indirect), filters/search/sort/pagination, comments permissions, archived read-only behavior.
+
+**Documents coverage:** 17 API end-to-end tests (permissions per role, outsiders get 404 on every route including through their own organization URL, validation, cross-organization workspace/project refused, filters and `%` search, pagination, soft delete rules, archived projects read-only, project deletion keeps the document, versions and their isolation). 23 collaboration-server tests with real WebSocket editors against a real database (no cookie, forged, expired, wrongly signed and unsigned tokens, other organizations, missing/deleted documents, deactivated accounts and other websites all refused; two people editing at once merge without loss; content survives a server restart; Viewers and archived projects cannot change content; cursor names come from the database; named and automatic versions; version limit and pruning; removed members, deleted documents and changed rights close the connection; oversized documents refused) plus 3 settings tests. Checked by deliberately breaking four security rules (membership check, read-only mode, cursor-name override, origin check): 8 tests failed as they should. 4 web tests for restoring versions.
+
+**Manual browser check (2026-12-03), all worked:** signed in as one person in the browser and edited from a script as a second person: created a document from the Documents page; typed in the real editor; the second person's paragraph appeared live; presence showed the second person by their real name even though the script claimed another name; a second tab showed the saved text and the first tab's caret labelled with the real name; saved a named version, typed extra text, restored the version and the extra text disappeared.
 
 **Live-updates coverage:** 22 end-to-end tests with real Socket.IO connections (no cookie / forged cookie / other website / deactivated account refused; non-members and wrong-organization projects get the same "not found" as a missing id; announcements reach watchers but never outsiders or people who did not join; announcements carry ids only; reads and refused or failed changes announce nothing; presence shows each person once, follows project and task, and drops on disconnect; removed members stop receiving at once; password change closes connections; flooding is cut off). Checked by deliberately breaking the membership check and the removal step (tests failed as they should). 12 API unit tests (presence, cookie reading) and 19 web tests (connection handling, merged refreshes, reconnect catch-up, session renewal, presence, draft protection).
 
@@ -102,5 +118,4 @@ Nothing.
 
 ## Next development task
 
-Either finish Phase 6 with **shared documents (Yjs/Tiptap)**, or continue with **Phase 7** (comments with mentions, notifications).
-**Phase 6 — real-time collaboration** (Socket.IO, presence, live board updates, then Yjs/Tiptap documents).
+**Phase 7** — comments with mentions and notifications (including comments on documents and per-document sharing), or **Phase 8** — messaging channels. Recommended: Phase 7.

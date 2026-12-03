@@ -2,6 +2,8 @@ import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-do
 import { AppShell } from '@/components/layout/app-shell';
 import { ComingSoon } from '@/components/layout/coming-soon';
 import { EXTRA_PLANNED_ROUTES, NAV_ITEMS } from '@/components/layout/nav-config';
+import { DocumentPage } from '@/features/documents/document-page';
+import { DocumentsPage } from '@/features/documents/documents-page';
 import { ForgotPasswordPage } from '@/features/auth/forgot-password-page';
 import { LoginPage } from '@/features/auth/login-page';
 import { RegisterPage } from '@/features/auth/register-page';
@@ -88,6 +90,8 @@ export const router = createBrowserRouter([
               { index: true, element: <Navigate to="dashboard" replace /> },
               { path: 'dashboard', element: <OrgDashboardPage /> },
               { path: 'my-tasks', element: <MyTasksPage /> },
+              { path: 'documents', element: <DocumentsPage /> },
+              { path: 'documents/:docId', element: <DocumentPage /> },
               { path: 'projects', element: <ProjectsPage /> },
               {
                 path: 'projects/:projectId',

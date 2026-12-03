@@ -85,16 +85,16 @@ Start the whole app (API and website together; it rebuilds the shared packages f
 npm run dev
 ```
 
-Success looks like two coloured log streams, `[api]` ending with "WorkSync API listening on http://localhost:4000/api/v1" and `[web]` showing `Local: http://localhost:5173/`.
+Success looks like three coloured log streams: `[api]` ending with "WorkSync API listening on http://localhost:4000/api/v1", `[collab]` saying "Collaboration server listening on ws://127.0.0.1:4001", and `[web]` showing `Local: http://localhost:5173/`.
 
 - Website: open http://localhost:5173 and click **Get started** to create an account.
 - API health check: http://localhost:4000/api/v1/health/ready should show `{"status":"ok","database":"up"}`.
 
 Live updates use a WebSocket connection to the same address (`/api/v1/socket.io`, forwarded by Vite). After you start the app, open a project: a green **Live** dot in the project header means it is connected. If it says "Reconnecting…", check that the API is running.
 
-Press `Ctrl+C` in the terminal to stop both. To run only one, use `npm run dev:api` or `npm run dev:web`.
+Press `Ctrl+C` in the terminal to stop all three. The third stream, `[collab]`, is the **collaboration server** that makes shared documents work (it must be running to edit documents; it prints "Collaboration server listening on ws://127.0.0.1:4001"). To run only one, use `npm run dev:api`, `npm run dev:collab` or `npm run dev:web`.
 
-Postgres runs on 5432, Redis on 6379 and MinIO on 9000 (console 9001, see 2b). The browser only talks to port 5173; Vite forwards `/api` requests to the API on 4000, so login cookies work exactly as they will in production.
+Postgres runs on 5432, Redis on 6379 and MinIO on 9000 (console 9001, see 2b). The browser only talks to port 5173; Vite forwards `/api` requests to the API on 4000 and `/collab` (live document editing) to the collaboration server on 4001, so login cookies work exactly as they will in production.
 
 ## 3b. Running the tests
 
@@ -102,13 +102,13 @@ Postgres runs on 5432, Redis on 6379 and MinIO on 9000 (console 9001, see 2b). T
 npm test
 ```
 
-Unit and component tests for the API and the website. Expected: `Tests: 76 passed` (API) and `Tests  71 passed` (web).
+Unit and component tests for the API and the website. Expected: `Tests: 76 passed` (API), `Tests  75 passed` (web) and `Tests: 26 passed` (collaboration server; it uses its own database `worksync_collab_test`).
 
 ```powershell
 npm run test:e2e
 ```
 
-End-to-end tests. They automatically create and use a separate database called `worksync_test`, so your real data is never touched. Expected: `Tests: 234 passed`. Docker (Postgres **and MinIO**) must be running; attachment tests use a separate bucket, `worksync-test-files`, that is emptied before each run.
+End-to-end tests. They automatically create and use a separate database called `worksync_test`, so your real data is never touched. Expected: `Tests: 251 passed`. Docker (Postgres **and MinIO**) must be running; attachment tests use a separate bucket, `worksync-test-files`, that is emptied before each run.
 
 ## 3c. Useful commands
 

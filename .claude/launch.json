@@ -8,6 +8,12 @@
       "port": 4000
     },
     {
+      "name": "collab",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "@worksync/collaboration"],
+      "port": 4001
+    },
+    {
       "name": "web",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev", "-w", "@worksync/web"],

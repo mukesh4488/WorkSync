@@ -140,6 +140,20 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Decision:** User-typed search text is escaped (`%`, `_`, `\`) before use in a "contains" search. Prisma passes the text to SQL `LIKE` unchanged; without escaping, searching for `%` matched everything (found by an end-to-end test). Queries were already parameterized (no SQL injection); this fixes search correctness.
 
+## ADR-026 — Shared documents: separate Hocuspocus server, Yjs content, client-side restore (2026-12-03)
+
+**Decision:** Documents are edited through a separate **collaboration server** (`apps/collaboration`, Hocuspocus 4, port 4001), not inside the API, as the architecture planned. The browser reaches it at `/collab` on the same address as the website (the dev server and a production reverse proxy forward it), so the same HttpOnly login cookie is sent. The editor is Tiptap; its content is a Yjs document (CRDT), so simultaneous edits merge without conflicts and changes made while briefly offline merge on reconnect. The current content is stored as bytes in `documents.yjsState`; `document_versions` keeps snapshots.
+
+**Why separate:** long-lived editing connections and CPU-heavy merging should not share a process with the REST API, and it can be scaled or restarted on its own. **Trade-off:** a second process to run; settings and the JWT secret are shared through `.env`; the database is shared (documents are saved by the collaboration server, document records by the API).
+
+**Security rules:** the cookie is verified (HS256 only) and the user must be an active member of the document's organization with read rights; the answer to "no such document" and "not yours" is identical; the document name must be a UUID; Viewers and documents in an archived project get a read-only connection (the server ignores their changes); connections with a foreign Origin are refused; cursor names and ids are written by the server from the database, so they cannot be spoofed; access is re-checked every 30 seconds (removed member, deactivated account, deleted document, changed rights all close the connection, and the browser then asks the REST API what happened and reconnects or shows "no access"); messages over 2 MB are refused; saved content over 5 MB is refused (last good copy kept, people disconnected); named versions are rate limited.
+
+**Versions:** an automatic version is saved with an edit at most every 10 minutes (never for an empty document); people can save named versions; at most 50 per document, automatic ones are removed first. **Restore** is done in the editor as an ordinary edit (clear, then insert the old content), after saving the current content as "Before restore". Because it is an ordinary edit, everyone sees it live, it needs write access like any edit, and no special server channel is needed.
+
+**Permissions today:** the organization role decides (everyone reads; everyone except Viewers edits; author or project manager deletes). Per-document sharing (`DocumentPermission`) and document comments are designed in `DATABASE_DESIGN.md` but not built.
+
+**Known limits / later:** one collaboration server (more would need Hocuspocus' Redis extension so everyone editing a document reaches the same server); soft-deleted documents have no recovery screen yet; no per-connection edit throttling (only message size limits); the editor does not keep unsynced changes across a page reload.
+
 ## ADR-025 — Real-time: "something changed" hints over Socket.IO (2026-12-03)
 
 **Decision:** The API runs a Socket.IO server (same process and port as the REST API, path `/api/v1/socket.io`). It carries **hints, not data**: after any successful change under `/organizations/:orgId/...` an interceptor sends `org:changed` with only ids (organization, project, task, who) to the people watching that organization. Browsers then re-read the data through the normal REST API, which checks permissions on every request.

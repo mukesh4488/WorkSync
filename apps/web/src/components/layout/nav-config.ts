@@ -41,14 +41,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Documents',
     to: '/documents',
     icon: FileText,
-    status: 'planned',
-    phase: 6,
-    summary: 'Write together in real time.',
-    planned: [
-      'Live multi-user editing with cursors',
-      'Version history and restore',
-      'Sharing and permissions',
-    ],
+    status: 'ready',
   },
   {
     label: 'Messages',

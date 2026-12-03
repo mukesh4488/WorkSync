@@ -1,6 +1,6 @@
 # WorkSync — Database Design (PostgreSQL + Prisma)
 
-Status: **Phase 2 migration `init_identity_tenancy` applied** (users, refresh_tokens, organizations, organization_members, invitations, workspaces, audit_logs). All other entities below are still design only and arrive in later phases. Tables use snake_case names via Prisma `@@map`; ids are UUID v7. **Phase 4 needed no new migration**: it uses `organizations`, `organization_members`, `invitations` and `workspaces` as designed (deleting an organization cascades to members, invitations and workspaces; `audit_logs.organizationId` is set to NULL so history survives). **Phase 5 migration `add_projects_tasks` applied** (`projects`, `project_members`, `labels`, `tasks`, `task_assignees`, `task_labels`, `task_dependencies`, `task_comments`, `task_history`, `activities`), with these deliberate differences from the design below: labels belong to one project; tasks are hard-deleted (no `deletedAt`); `Task.organizationId` is a plain indexed column (integrity comes from the project it belongs to; tests cover it); start/due dates are SQL `date`; `OutboxEvent` is not created yet. See ADR-021. **Migration `add_attachments` applied** (`attachments`, task attachments only; chat-message attachments arrive with Phase 8). See ADR-024.
+Status: **Phase 2 migration `init_identity_tenancy` applied** (users, refresh_tokens, organizations, organization_members, invitations, workspaces, audit_logs). All other entities below are still design only and arrive in later phases. Tables use snake_case names via Prisma `@@map`; ids are UUID v7. **Phase 4 needed no new migration**: it uses `organizations`, `organization_members`, `invitations` and `workspaces` as designed (deleting an organization cascades to members, invitations and workspaces; `audit_logs.organizationId` is set to NULL so history survives). **Phase 5 migration `add_projects_tasks` applied** (`projects`, `project_members`, `labels`, `tasks`, `task_assignees`, `task_labels`, `task_dependencies`, `task_comments`, `task_history`, `activities`), with these deliberate differences from the design below: labels belong to one project; tasks are hard-deleted (no `deletedAt`); `Task.organizationId` is a plain indexed column (integrity comes from the project it belongs to; tests cover it); start/due dates are SQL `date`; `OutboxEvent` is not created yet. **Phase 6 migration `add_documents` applied** (`documents`, `document_versions`; see ADR-026). See ADR-021. **Migration `add_attachments` applied** (`attachments`, task attachments only; chat-message attachments arrive with Phase 8). See ADR-024.
 
 ## 1. Conventions
 
@@ -108,10 +108,10 @@ _(Task also gets optional `estimate` int for workload maths — added in Phase 8
 
 ### Documents
 
-**Document** — id, organizationId*, workspaceId* FK (Cascade), projectId? FK→Project (SetNull), title*, yjsState bytea? (current Yjs state), createdById*, deletedAt?, createdAt, updatedAt. IX(workspaceId), IX(projectId).
-**DocumentVersion** — id, documentId* FK (Cascade), yjsSnapshot* bytea, createdById?, label?, createdAt. IX(documentId, createdAt).
-**DocumentPermission** — id, documentId* FK (Cascade), userId? , role? (one of the two set), level* enum(VIEW, COMMENT, EDIT). UQ(documentId, userId).
-**DocumentComment** — id, documentId* FK (Cascade), authorId*, body*, anchor? (position reference), resolvedAt?, createdAt.
+**Document** (implemented, migration `add_documents`) — id, organizationId* FK (Cascade), workspaceId* FK (Cascade), projectId? FK→Project (SetNull: the document survives its project), title*, yjsState bytea? (current content, written by the collaboration server), createdById* FK→User (Restrict), deletedAt? (soft delete), createdAt, updatedAt. IX(organizationId, workspaceId, deletedAt), IX(projectId).
+**DocumentVersion** (implemented) — id, documentId* FK (Cascade), yjsSnapshot* bytea, label? (set for named versions; null = automatic), createdById? FK→User (SetNull), createdAt. IX(documentId, createdAt). At most 50 per document.
+**DocumentPermission** (designed, not built yet) — id, documentId* FK (Cascade), userId? , role? (one of the two set), level* enum(VIEW, COMMENT, EDIT). UQ(documentId, userId).
+**DocumentComment** (designed, not built yet) — id, documentId* FK (Cascade), authorId*, body*, anchor? (position reference), resolvedAt?, createdAt.
 
 ### Communication
 

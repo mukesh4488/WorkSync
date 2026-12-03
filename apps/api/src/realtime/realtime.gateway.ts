@@ -15,6 +15,7 @@ import {
   RT_JOIN_PROJECT,
   RT_LEAVE_PROJECT,
   focusTaskPayload,
+  readCookie,
   joinOrgPayload,
   joinProjectPayload,
   type RealtimeAck,
@@ -23,7 +24,6 @@ import type { Server, Socket } from 'socket.io';
 import { ACCESS_COOKIE } from '../auth/cookie.service';
 import { TokenService } from '../auth/token.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { readCookie } from './cookies';
 import { RealtimeService, orgRoom, projectRoom, userRoom } from './realtime.service';
 
 interface SocketData {

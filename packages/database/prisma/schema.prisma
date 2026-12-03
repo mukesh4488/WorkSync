@@ -80,6 +80,9 @@ model User {
   taskHistory         TaskHistory[]
   activities          Activity[]
 
+  createdDocuments Document[]        @relation("DocumentCreator")
+  savedVersions    DocumentVersion[] @relation("VersionAuthor")
+
   @@map("users")
 }
 
@@ -121,6 +124,8 @@ model Organization {
   auditLogs   AuditLog[]
   projects    Project[]
   activities  Activity[]
+
+  documents Document[]
 
   @@index([ownerId])
   @@map("organizations")
@@ -172,6 +177,8 @@ model Workspace {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   projects     Project[]
+
+  documents Document[]
 
   @@unique([organizationId, slug])
   @@map("workspaces")
@@ -225,6 +232,8 @@ model Project {
   tasks        Task[]
   labels       Label[]
   activities   Activity[]
+
+  documents Document[]
 
   @@unique([workspaceId, key])
   @@index([organizationId, workspaceId, archivedAt])
@@ -412,4 +421,45 @@ model Attachment {
   @@index([taskId, createdAt])
   @@index([organizationId])
   @@map("attachments")
+}
+
+/// A shared rich-text document. The live content is a Yjs document stored as bytes; people edit it
+/// together through the collaboration server, which saves it here.
+model Document {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @db.Uuid
+  workspaceId    String    @db.Uuid
+  projectId      String?   @db.Uuid // optional link to a project; the document survives the project's deletion
+  title          String
+  yjsState       Bytes? // current content (Yjs update); empty until first edit
+  createdById    String    @db.Uuid
+  deletedAt      DateTime? @db.Timestamptz(3) // soft delete: hidden everywhere, kept for recovery
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project      Project?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdBy    User              @relation("DocumentCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  versions     DocumentVersion[]
+
+  @@index([organizationId, workspaceId, deletedAt])
+  @@index([projectId])
+  @@map("documents")
+}
+
+/// A saved copy of a document at one moment (made automatically every so often, or by a person).
+model DocumentVersion {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  documentId  String   @db.Uuid
+  yjsSnapshot Bytes
+  label       String? // set when a person saves a version by hand
+  createdById String?  @db.Uuid // empty for automatic versions
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  document  Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation("VersionAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([documentId, createdAt])
+  @@map("document_versions")
 }
