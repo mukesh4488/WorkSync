@@ -1,8 +1,9 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { WORKFLOW_TASK_EVENT_TYPES } from '@worksync/shared';
-import { OutboxHandlerRegistry, type OutboxMessage } from '../queue/outbox-handlers';
+import { OutboxHandlerRegistry } from '../queue/outbox-handlers';
 import { WORKFLOW_EXECUTION_RUN } from './workflow-constants';
 import { WorkflowEngine } from './workflow-engine.service';
+import { WorkflowRunner } from './workflow-runner.service';
 
 /** Connects the Phase 9 worker to the workflow engine: one handler per event type. */
 @Injectable()
@@ -21,22 +22,17 @@ export class WorkflowEventHandler implements OnModuleInit {
   }
 }
 
-/**
- * TEMPORARY (Phase 10, slice 3). Executions are created and queued here; running their steps is
- * slice 4. Until then the queued job is acknowledged and the execution stays QUEUED, untouched.
- * Slice 4 replaces this class.
- */
+/** Runs a queued execution when the worker receives its message (ADR-031). */
 @Injectable()
-export class WorkflowExecutionAcknowledger implements OnModuleInit {
-  private readonly log = new Logger(WorkflowExecutionAcknowledger.name);
-
-  constructor(private readonly registry: OutboxHandlerRegistry) {}
+export class WorkflowExecutionHandler implements OnModuleInit {
+  constructor(
+    private readonly registry: OutboxHandlerRegistry,
+    private readonly runner: WorkflowRunner,
+  ) {}
 
   onModuleInit(): void {
-    this.registry.register(WORKFLOW_EXECUTION_RUN, async (message) => this.handle(message));
-  }
-
-  async handle(message: OutboxMessage): Promise<void> {
-    this.log.debug(`Execution job ${message.id} waits for the runner (slice 4)`);
+    this.registry.register(WORKFLOW_EXECUTION_RUN, async (message) => {
+      await this.runner.handle(message);
+    });
   }
 }

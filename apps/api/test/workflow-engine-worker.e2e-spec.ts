@@ -5,6 +5,7 @@ import { OutboxDispatcher } from '../src/queue/outbox-dispatcher';
 import { OutboxWorker } from '../src/queue/outbox-worker';
 import { QueueConfig } from '../src/queue/queue.config';
 import { QueueConnection } from '../src/queue/queue-connection';
+import { WorkflowActionRegistry } from '../src/workflows/action-registry';
 import { WorkflowEngine } from '../src/workflows/workflow-engine.service';
 import { createTestApp, resetDatabase } from './helpers';
 import { buildWorld, mkProject, mkTask, resetProjectData, World } from './project-helpers';
@@ -41,9 +42,11 @@ describe('Workflow engine with the Phase 9 worker (e2e)', () => {
     config.attempts = 3;
     await resetDatabase(app);
     w = await buildWorld(app);
+    app.get(WorkflowActionRegistry).register('task.set_priority', async () => ({}));
     worker.start();
   });
   afterAll(async () => {
+    app.get(WorkflowActionRegistry).unregister('task.set_priority');
     await worker.stop();
     await app.get(QueueConnection).queue.obliterate({ force: true });
     await app.close();
@@ -85,14 +88,14 @@ describe('Workflow engine with the Phase 9 worker (e2e)', () => {
     }
   };
 
-  it('turns a real task change into queued executions, and every job reaches the end', async () => {
+  it('turns a real task change into executions that are queued and run to the end', async () => {
     const a = await mkWorkflow();
     const b = await mkWorkflow({ projectId: project.id });
     const t = await mkTask(w.member, w.org.id, project.id);
     await settle();
     const rows = await execs();
     expect(rows.map((r) => r.workflowId).sort()).toEqual([a.id, b.id].sort());
-    expect(rows.every((r) => r.status === 'QUEUED' && r.eventId.length > 0)).toBe(true);
+    expect(rows.every((r) => r.status === 'SUCCEEDED' && r.eventId.length > 0)).toBe(true);
     expect((rows[0]!.context as { taskId: string }).taskId).toBe(t.id);
     expect(await prisma.outboxEvent.count({ where: { status: 'FAILED' } })).toBe(0);
     expect(await prisma.outboxEvent.count({ where: { status: 'PENDING' } })).toBe(0);

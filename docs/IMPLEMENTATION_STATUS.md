@@ -150,7 +150,8 @@ The 19 MinIO failures need the object-storage container, which this environment 
 - **Slice 1 (done):** database tables and rules for workflows, runs and logs; versioned shared schemas.
 - **Slice 2 (done):** task events (`task.created`, `task.status_changed`, `task.assigned`) are written to the outbox in the same transaction as the task change, only for real changes, with the actor and workflow chain. A temporary acknowledger accepts them until the engine arrives in slice 3.
 - **Slice 3 (done):** the workflow engine matches events to enabled workflows (organization, workspace, project scope, trigger and its options), enforces chain depth 3 and no repeats, creates one execution per workflow and event (database-unique) and queues each on the existing outbox and worker. Executions stay QUEUED until slice 4.
-- Slices 4 to 8 (execution, actions, API, builder UI, final docs and ADR-031) are not started.
+- **Slice 4 (done):** the runner executes queued executions: scope checks, conditions, ordered actions behind an action registry, one log line per attempt, row lock, retries that resume at the failed step, permanent failures and exhausted retries kept as FAILED, recovery of executions left QUEUED. No real action is registered yet (slice 5).
+- Slices 5 to 8 (the five task actions, API, builder UI, final docs and ADR-031) are not started.
 
 ## Next development task
 

@@ -6,6 +6,7 @@ import { AppModule } from './app.module';
 import type { Env } from './config/env';
 import { OutboxDispatcher } from './queue/outbox-dispatcher';
 import { OutboxWorker } from './queue/outbox-worker';
+import { WorkflowRecovery } from './workflows/workflow-recovery.service';
 
 /**
  * The background worker: the same code base as the API, started without a web server. It hands
@@ -25,6 +26,7 @@ async function bootstrap(): Promise<void> {
   }
   app.get(OutboxWorker).start();
   app.get(OutboxDispatcher).startBackground();
+  app.get(WorkflowRecovery).startBackground(); // re-queues executions whose job was lost
   logger.log('WorkSync worker is running');
 }
 
