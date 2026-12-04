@@ -130,18 +130,20 @@ function CommentItem({
   const { editComment, deleteComment } = useTaskMutations(orgId);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(comment.body);
-  const mine = comment.author.id === me.id;
+  // An automatic comment has no author: it is shown as automation, and nobody edits it.
+  const authorName = comment.author?.name ?? 'Workflow automation';
+  const mine = comment.author?.id === me.id;
 
   return (
     <li className="flex gap-3">
       <Avatar className="size-7">
         <AvatarFallback className="bg-accent text-accent-foreground text-[10px] font-semibold">
-          {initials(comment.author.name)}
+          {comment.author ? initials(comment.author.name) : '⚙'}
         </AvatarFallback>
       </Avatar>
       <div className="min-w-0 flex-1">
         <p className="text-sm">
-          <span className="font-medium">{comment.author.name}</span>
+          <span className="font-medium">{authorName}</span>
           <span className="text-muted-foreground">
             {' '}
             · {relativeTime(comment.createdAt)}

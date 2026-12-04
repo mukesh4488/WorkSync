@@ -392,17 +392,29 @@ model TaskDependency {
   @@map("task_dependencies")
 }
 
-model TaskComment {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  organizationId String    @db.Uuid
-  taskId         String    @db.Uuid
-  authorId       String    @db.Uuid
-  body           String
-  editedAt       DateTime? @db.Timestamptz(3)
-  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+// Who wrote a comment: a person, or a workflow (ADR-031). An automatic comment has no author, says
+// which workflow and run wrote it, and has a unique automation key ("<run id>:<step>") so a repeated
+// step can never post it twice.
+enum CommentSource {
+  USER
+  WORKFLOW
+}
 
-  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+model TaskComment {
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  organizationId      String        @db.Uuid
+  taskId              String        @db.Uuid
+  authorId            String?       @db.Uuid // empty only for an automatic (WORKFLOW) comment
+  source              CommentSource @default(USER)
+  workflowId          String?       @db.Uuid // no foreign key: the comment outlives the workflow
+  workflowExecutionId String?       @db.Uuid
+  automationKey       String?       @unique
+  body                String
+  editedAt            DateTime?     @db.Timestamptz(3)
+  createdAt           DateTime      @default(now()) @db.Timestamptz(3)
+
+  task   Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User? @relation(fields: [authorId], references: [id], onDelete: Restrict)
 
   @@index([taskId, createdAt])
   @@map("task_comments")
@@ -410,14 +422,17 @@ model TaskComment {
 
 // Written automatically whenever a task field changes. Never edited by users.
 model TaskHistory {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @db.Uuid
-  taskId         String   @db.Uuid
-  actorId        String?  @db.Uuid // empty = changed by the system (for example a merged GitHub pull request)
-  field          String // e.g. "status", "priority", "assignees"
-  oldValue       String?
-  newValue       String?
-  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  organizationId      String   @db.Uuid
+  taskId              String   @db.Uuid
+  actorId             String?  @db.Uuid // empty = changed by the system (for example a merged GitHub pull request)
+  field               String // e.g. "status", "priority", "assignees"
+  oldValue            String?
+  newValue            String?
+  createdAt           DateTime @default(now()) @db.Timestamptz(3)
+  // Set only when a workflow made the change (no foreign keys: history outlives the workflow).
+  workflowId          String?  @db.Uuid
+  workflowExecutionId String?  @db.Uuid
 
   task  Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
   actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict)

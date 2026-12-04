@@ -19,3 +19,21 @@ export interface ChangeActor {
     ancestorWorkflowIds: readonly string[];
   };
 }
+
+/** The task a workflow may act on: its project, and that project's workspace. */
+export interface TaskScope {
+  projectId: string;
+  workspaceId: string;
+}
+
+/** What activity entries say about where a change came from (nothing for a person). */
+export function actorSourceMeta(actor: ChangeActor): Record<string, string> {
+  if (actor.workflow) {
+    return {
+      source: 'workflow',
+      workflowId: actor.workflow.workflowId,
+      executionId: actor.workflow.executionId,
+    };
+  }
+  return actor.source ? { source: actor.source } : {};
+}

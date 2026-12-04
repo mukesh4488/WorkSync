@@ -1,11 +1,13 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CommentDto } from '@worksync/shared';
 import { Permission, roleHasPermission } from '@worksync/shared';
+import type { Prisma } from '@worksync/database';
 import type { OrgContext } from '../common/authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
 import { ActivityService } from '../projects/activity.service';
 import { toUserRef, userRefSelect } from '../projects/mappers';
 import { ProjectsService } from '../projects/projects.service';
+import { actorSourceMeta, type ChangeActor, type TaskScope } from './change-actor';
 
 @Injectable()
 export class CommentsService {
@@ -21,12 +23,16 @@ export class CommentsService {
     body: string;
     createdAt: Date;
     editedAt: Date | null;
-    author: { id: string; name: string; email: string; avatarUrl: string | null };
+    source: 'USER' | 'WORKFLOW';
+    workflowId: string | null;
+    author: { id: string; name: string; email: string; avatarUrl: string | null } | null;
   }): CommentDto {
     return {
       id: c.id,
       taskId: c.taskId,
-      author: toUserRef(c.author),
+      author: c.author ? toUserRef(c.author) : null,
+      automated: c.source === 'WORKFLOW',
+      workflowId: c.workflowId,
       body: c.body,
       createdAt: c.createdAt.toISOString(),
       editedAt: c.editedAt?.toISOString() ?? null,
@@ -75,6 +81,66 @@ export class CommentsService {
       return created;
     });
     return this.toDto(comment);
+  }
+
+  /**
+   * Writes an automatic comment for a workflow, inside the run's transaction (slice 5). It has no
+   * author, says which workflow and run wrote it, and carries the step's unique automation key:
+   * the same step can never post it twice, however often it is repeated. Returns false (and
+   * writes nothing) when that comment already exists.
+   */
+  async addAutomatedInTx(
+    tx: Prisma.TransactionClient,
+    actor: ChangeActor & { workflow: NonNullable<ChangeActor['workflow']> },
+    taskId: string,
+    body: string,
+    automationKey: string,
+    scope: TaskScope,
+  ): Promise<{ created: boolean; commentId: string | null }> {
+    const task = await tx.task.findFirst({
+      where: { id: taskId, organizationId: actor.organizationId },
+      include: { project: { select: { key: true, archivedAt: true, workspaceId: true } } },
+    });
+    if (!task) throw new NotFoundException('Task not found');
+    this.projects.assertWritable(task.project);
+    if (task.projectId !== scope.projectId || task.project.workspaceId !== scope.workspaceId) {
+      throw new ForbiddenException('The task is outside the workflow’s scope');
+    }
+    const rows = await tx.taskComment.createManyAndReturn({
+      data: [
+        {
+          organizationId: actor.organizationId,
+          taskId,
+          authorId: null,
+          source: 'WORKFLOW',
+          workflowId: actor.workflow.workflowId,
+          workflowExecutionId: actor.workflow.executionId,
+          automationKey,
+          body,
+        },
+      ],
+      skipDuplicates: true,
+      select: { id: true },
+    });
+    const row = rows[0];
+    if (!row) return { created: false, commentId: null };
+    await this.activity.record(
+      {
+        organizationId: actor.organizationId,
+        projectId: task.projectId,
+        actorId: null,
+        type: 'comment.added',
+        entityType: 'task',
+        entityId: taskId,
+        metadata: {
+          key: `${task.project.key}-${task.number}`,
+          title: task.title,
+          ...actorSourceMeta(actor),
+        },
+      },
+      tx,
+    );
+    return { created: true, commentId: row.id };
   }
 
   private async findComment(ctx: OrgContext, taskId: string, commentId: string) {

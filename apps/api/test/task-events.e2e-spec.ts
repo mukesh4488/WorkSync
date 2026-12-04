@@ -398,14 +398,44 @@ describe('Task events (e2e)', () => {
     it('records the workflow chain for a change made by a workflow, one level deeper', async () => {
       const t = await mk({ status: 'IN_PROGRESS' });
       await clear();
-      const first = '019a0000-0000-7000-8000-000000000001';
-      const second = '019a0000-0000-7000-8000-000000000002';
-      const execution = '019a0000-0000-7000-8000-0000000000aa';
+      const first = '019a0000-0000-7000-8000-000000000001'; // an earlier workflow of the chain
+      // The change is made by a real workflow run on this task (the database checks that).
+      const wf = await prisma.workflow.create({
+        data: {
+          organizationId: w.org.id,
+          workspaceId: w.workspace.id,
+          name: 'Second step',
+          triggerType: 'task.created',
+          trigger: { type: 'task.created' },
+          conditions: [],
+          actions: [{ type: 'task.set_priority', priority: 'HIGH' }],
+          createdById: w.admin.id,
+        } as never,
+      });
+      const run = await prisma.workflowExecution.create({
+        data: {
+          organizationId: w.org.id,
+          workflowId: wf.id,
+          workflowName: wf.name,
+          workflowVersion: 1,
+          definition: {
+            schemaVersion: 1,
+            trigger: { type: 'task.created' },
+            conditions: [],
+            actions: [{ type: 'task.set_priority', priority: 'HIGH' }],
+          } as never,
+          eventId: '019a0000-0000-7000-8000-0000000000bb',
+          eventType: 'task.created',
+          context: { taskId: t.id } as never,
+          depth: 1,
+          ancestorWorkflowIds: [first],
+        } as never,
+      });
       await complete(t.id, {
         source: 'workflow',
         workflow: {
-          workflowId: second,
-          executionId: execution,
+          workflowId: wf.id,
+          executionId: run.id,
           depth: 1,
           ancestorWorkflowIds: [first],
         },
@@ -414,10 +444,10 @@ describe('Task events (e2e)', () => {
       expect(e!.payload.actor).toEqual({
         kind: 'system',
         source: 'workflow',
-        workflowId: second,
-        executionId: execution,
+        workflowId: wf.id,
+        executionId: run.id,
       });
-      expect(e!.payload.chain).toEqual({ depth: 2, ancestorWorkflowIds: [first, second] });
+      expect(e!.payload.chain).toEqual({ depth: 2, ancestorWorkflowIds: [first, wf.id] });
       expect(taskEventPayloadSchemaV1.safeParse(e!.payload).success).toBe(true);
     });
 

@@ -5,7 +5,6 @@ import { OutboxDispatcher } from '../src/queue/outbox-dispatcher';
 import { OutboxWorker } from '../src/queue/outbox-worker';
 import { QueueConfig } from '../src/queue/queue.config';
 import { QueueConnection } from '../src/queue/queue-connection';
-import { WorkflowActionRegistry } from '../src/workflows/action-registry';
 import { WorkflowEngine } from '../src/workflows/workflow-engine.service';
 import { createTestApp, resetDatabase } from './helpers';
 import { buildWorld, mkProject, mkTask, resetProjectData, World } from './project-helpers';
@@ -42,11 +41,9 @@ describe('Workflow engine with the Phase 9 worker (e2e)', () => {
     config.attempts = 3;
     await resetDatabase(app);
     w = await buildWorld(app);
-    app.get(WorkflowActionRegistry).register('task.set_priority', async () => ({}));
     worker.start();
   });
   afterAll(async () => {
-    app.get(WorkflowActionRegistry).unregister('task.set_priority');
     await worker.stop();
     await app.get(QueueConnection).queue.obliterate({ force: true });
     await app.close();

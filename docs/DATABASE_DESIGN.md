@@ -95,7 +95,7 @@ Notation: `*` = required, `?` = optional, `UQ` = unique, `IX` = index, `FK→X (
 **Label** — id, organizationId*, projectId? , name*, color*. UQ(organizationId, name).
 **TaskLabel** — taskId, labelId, PK(taskId, labelId).
 **TaskDependency** — taskId* (blocked task), dependsOnTaskId* (blocker), PK both, CHECK taskId ≠ dependsOnTaskId; cycle check in service.
-**TaskComment** — id, organizationId*, taskId* FK (Cascade), authorId* FK→User (Restrict), body*, editedAt?, createdAt. IX(taskId, createdAt).
+**TaskComment** — id, organizationId*, taskId* FK (Cascade), authorId? FK→User (Restrict; NULL only for workflow comments), source* (USER|WORKFLOW), workflowId?, workflowExecutionId?, automationKey? UNIQUE (Phase 10 slice 5; CHECKs and triggers keep these consistent), body*, editedAt?, createdAt. IX(taskId, createdAt).
 **Attachment** (implemented) — id, organizationId*, taskId* FK→Task (Cascade: deleting a task removes the rows; the service then deletes the stored files), uploadedById* FK→User (Restrict), fileName* (sanitized), mimeType* (detected from the bytes, not the browser), sizeBytes*, storageKey* UQ (generated `org/{orgId}/task/{taskId}/{uuid}`, never derived from the file name), createdAt. IX(taskId, createdAt), IX(organizationId). The file itself lives in object storage, not the database. Attachments belong to tasks only; message attachments are deferred (no phase assigned).
 **TaskHistory** — id, organizationId*, taskId* FK (Cascade), actorId*, field*, oldValue?, newValue?, createdAt. IX(taskId, createdAt).
 

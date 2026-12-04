@@ -92,6 +92,13 @@ Actions run as a "system actor" limited to the workflow's organization.
 
 **If the worker dies:** the whole run is one transaction, so a crash before an action, during it, or after it succeeded but before the step counter moved all leave the same thing: that run's unsaved work is rolled back together (the task change, the log line, the counter), the execution stays QUEUED at the last saved step, and the redelivered or recovered job runs it again from there. Nothing is applied twice and nothing is lost.
 
+**The five task actions (Phase 10, slice 5):** `task.set_status`, `task.set_priority`, `task.assign`, `task.add_label`, `task.add_comment`. Each one calls the same `TasksService` / `CommentsService` code that a person's edit uses (`applyUpdate`, `applyAssignees`, `applyLabels`), inside the run's transaction, so every business rule still applies: archived projects refuse writes, assignees must be organization members, labels must belong to the task's project. Before writing, the task is locked and checked against the workflow's organization, workspace and project scope. A rule refusal (an HTTP error below 500) is a permanent failure; anything else is treated as temporary and retried.
+
+- **Who did it:** history rows carry `workflowId` and `workflowExecutionId` (no person); activity rows have no actor and `source: workflow` plus both ids in their metadata. A database trigger checks that a history row naming a run matches a real run of the same organization, workflow and task.
+- **Comments:** a workflow comment has no author (`authorId` is NULL), `source = WORKFLOW`, the workflow and run ids, and a unique `automationKey` (`<executionId>:<step>`). The insert ignores a duplicate key, so a repeat never posts twice. Database checks keep the author and marker fields consistent and unchangeable. No fake system users exist.
+- **Only real changes count:** an action that finds the value already set writes no history or activity, emits no event and sends no refresh hint. Status and assignment changes emit the usual events one chain level deeper (so loops stop at the depth and repeat rules); priority, labels and comments emit none.
+- **Real time:** after the run commits, one `OrgChangeRelay` hint is sent per task that really changed. It is best-effort; a relay failure never fails the run.
+
 ## 7. GitHub integration flow (built in Phase 9, see ADR-030)
 
 ```

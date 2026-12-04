@@ -12,6 +12,6 @@ import { TasksService } from './tasks.service';
   imports: [ProjectsModule, QueueModule],
   controllers: [TasksController, AttachmentsController],
   providers: [TasksService, TaskEventsService, CommentsService, AttachmentsService],
-  exports: [TasksService, TaskEventsService],
+  exports: [TasksService, TaskEventsService, CommentsService],
 })
 export class TasksModule {}

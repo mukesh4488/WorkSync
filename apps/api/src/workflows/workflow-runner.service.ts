@@ -12,6 +12,7 @@ import { UnrecoverableError } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import type { OutboxMessage } from '../queue/outbox-handlers';
 import { QueueConfig } from '../queue/queue.config';
+import { OrgChangeRelay } from '../realtime/org-change-relay';
 import { PermanentActionError, WorkflowActionRegistry, type ActionResult } from './action-registry';
 import { evaluateConditions } from './conditions';
 import type { WorkflowExecutionRunPayload } from './workflow-constants';
@@ -71,6 +72,7 @@ export class WorkflowRunner {
     private readonly prisma: PrismaService,
     private readonly actions: WorkflowActionRegistry,
     private readonly queue: QueueConfig,
+    private readonly relay: OrgChangeRelay,
   ) {}
 
   /** The outbox handler. Throws only when the job should be tried again. */
@@ -95,6 +97,7 @@ export class WorkflowRunner {
     workflowId: string,
     messageAttempt: number,
   ): Promise<RunOutcome> {
+    const touched = new Map<string, string>(); // task id -> project id, for refresh hints
     const outcome = await this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<{ id: string }[]>`
         SELECT "id" FROM "workflow_executions"
@@ -112,8 +115,9 @@ export class WorkflowRunner {
       if (execution.workflowId !== workflowId) {
         throw new UnrecoverableError('The message names a different workflow than its execution');
       }
-      return this.execute(tx, execution, messageAttempt);
+      return this.execute(tx, execution, messageAttempt, touched);
     }, RUN_TRANSACTION);
+    await this.announce(organizationId, touched);
     if (outcome.kind === 'busy') this.log.debug(`Execution ${executionId} is running elsewhere`);
     return outcome;
   }
@@ -124,6 +128,7 @@ export class WorkflowRunner {
     tx: Prisma.TransactionClient,
     ex: WorkflowExecution,
     messageAttempt: number,
+    touched: Map<string, string>,
   ): Promise<RunOutcome> {
     if (ex.status === 'SUCCEEDED' || ex.status === 'SKIPPED' || ex.status === 'FAILED') {
       return { kind: 'already_final', status: ex.status };
@@ -159,7 +164,7 @@ export class WorkflowRunner {
       }
     }
 
-    return this.runSteps(tx, ex, definition, event.data, attempt, messageAttempt);
+    return this.runSteps(tx, ex, definition, event.data, attempt, messageAttempt, touched);
   }
 
   /** Is this run still allowed to act, on a task that is really in the workflow's scope? */
@@ -221,6 +226,7 @@ export class WorkflowRunner {
     event: TaskEventPayload,
     attempt: number,
     messageAttempt: number,
+    touched: Map<string, string>,
   ): Promise<RunOutcome> {
     for (let step = ex.nextStep; step < definition.actions.length; step++) {
       const action = definition.actions[step]!;
@@ -277,6 +283,7 @@ export class WorkflowRunner {
           },
         });
         await tx.$executeRaw`RELEASE SAVEPOINT workflow_step`;
+        if (result?.changed) touched.set(event.taskId, event.projectId);
       } catch (error) {
         // Undo only this action; everything before it stays.
         await tx.$executeRaw`ROLLBACK TO SAVEPOINT workflow_step`;
@@ -314,6 +321,21 @@ export class WorkflowRunner {
       await tx.workflowExecution.update({ where: { id: ex.id }, data: { nextStep: step + 1 } });
     }
     return this.finish(tx, ex, 'SUCCEEDED', null);
+  }
+
+  /**
+   * After the run has been COMMITTED: tell open screens that these tasks changed (ids only).
+   * Only tasks that really changed are announced; a crashed or rolled-back run announces nothing.
+   * A hint is never critical, so a failure here is ignored.
+   */
+  private async announce(organizationId: string, touched: Map<string, string>): Promise<void> {
+    for (const [taskId, projectId] of touched) {
+      try {
+        await this.relay.publish({ organizationId, projectId, taskId, actorId: null });
+      } catch {
+        this.log.warn('Could not announce a workflow change (screens will see it on refresh)');
+      }
+    }
   }
 
   /** The one place that ends a run. SKIPPED keeps its reason in `error`. */

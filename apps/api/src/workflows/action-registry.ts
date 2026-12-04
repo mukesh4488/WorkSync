@@ -27,6 +27,8 @@ export interface ActionContext {
 export interface ActionResult {
   targetType?: string;
   targetId?: string;
+  /** True only if the task really changed. Open screens are told to refresh only then. */
+  changed?: boolean;
   /** Small, safe facts about what happened (ids, counts, "changed: false"). Never free text. */
   outcome?: Record<string, unknown>;
 }

@@ -30,6 +30,7 @@ describe('Workflow runner (e2e)', () => {
   let n = 0;
   let calls: { type: string; step: number; attempt: number; key: string }[];
   let hook: Hook | null;
+  let originals: [string, ReturnType<WorkflowActionRegistry['get']>][];
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -39,7 +40,11 @@ describe('Workflow runner (e2e)', () => {
     config = app.get(QueueConfig);
     await resetDatabase(app);
     w = await buildWorld(app);
-    // Stand-in actions (the real ones arrive in slice 5). Each one changes the task, so a test
+    // Swap the real task actions for stand-ins that only record calls (the real ones are tested in
+    // workflow-actions.e2e-spec.ts).
+    originals = FAKE_TYPES.map((t) => [t, registry.get(t)]);
+    for (const type of FAKE_TYPES) registry.unregister(type);
+    // Stand-in actions. Each one changes the task, so a test
     // can see whether a step's change was kept, undone or applied twice: estimate counts the steps.
     for (const type of FAKE_TYPES) {
       registry.register(type, async (c) => {
@@ -51,7 +56,10 @@ describe('Workflow runner (e2e)', () => {
     }
   });
   afterAll(async () => {
-    for (const type of FAKE_TYPES) registry.unregister(type);
+    for (const [type, handler] of originals) {
+      registry.unregister(type as (typeof FAKE_TYPES)[number]);
+      registry.register(type as (typeof FAKE_TYPES)[number], handler!);
+    }
     await app.close();
   });
   beforeEach(async () => {

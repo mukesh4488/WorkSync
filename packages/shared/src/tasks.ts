@@ -175,7 +175,11 @@ export interface TaskDetailDto extends TaskSummaryDto {
 export interface CommentDto {
   id: string;
   taskId: string;
-  author: UserRef;
+  /** Null for an automatic comment written by a workflow. */
+  author: UserRef | null;
+  /** True when a workflow wrote it (shown as "Automation", never as a person). */
+  automated: boolean;
+  workflowId: string | null;
   body: string;
   createdAt: string;
   editedAt: string | null;

@@ -28,7 +28,7 @@ import { ActivityService } from '../projects/activity.service';
 import { fromDateStr, toDateStr, toUserRef, todayDate, userRefSelect } from '../projects/mappers';
 import { ProjectsService } from '../projects/projects.service';
 import { StorageService } from '../storage/storage.service';
-import type { ChangeActor } from './change-actor';
+import { actorSourceMeta, type ChangeActor, type TaskScope } from './change-actor';
 import { TaskEventsService } from './task-events.service';
 import { toAttachmentDto } from './attachments.service';
 import { computePosition, POSITION_GAP } from './position';
@@ -137,9 +137,13 @@ export class TasksService {
     return row;
   }
 
-  private async assertOrgMembers(organizationId: string, userIds: string[]): Promise<void> {
+  private async assertOrgMembers(
+    organizationId: string,
+    userIds: string[],
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<void> {
     if (userIds.length === 0) return;
-    const found = await this.prisma.organizationMember.count({
+    const found = await client.organizationMember.count({
       where: { organizationId, userId: { in: userIds } },
     });
     if (found !== new Set(userIds).size) {
@@ -147,9 +151,13 @@ export class TasksService {
     }
   }
 
-  private async assertProjectLabels(projectId: string, labelIds: string[]): Promise<void> {
+  private async assertProjectLabels(
+    projectId: string,
+    labelIds: string[],
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<void> {
     if (labelIds.length === 0) return;
-    const found = await this.prisma.label.count({ where: { projectId, id: { in: labelIds } } });
+    const found = await client.label.count({ where: { projectId, id: { in: labelIds } } });
     if (found !== new Set(labelIds).size) {
       throw new BadRequestException('Every label must belong to this task’s project');
     }
@@ -464,6 +472,8 @@ export class TasksService {
         field: c.field,
         oldValue: c.oldValue,
         newValue: c.newValue,
+        workflowId: ctx.workflow?.workflowId ?? null,
+        workflowExecutionId: ctx.workflow?.executionId ?? null,
       })),
       select: { id: true, field: true },
     });
@@ -494,7 +504,7 @@ export class TasksService {
             title: task.title,
             from: status.oldValue,
             to: status.newValue,
-            ...(ctx.source ? { source: ctx.source } : {}),
+            ...actorSourceMeta(ctx),
           },
         },
         tx,
@@ -514,7 +524,7 @@ export class TasksService {
             key,
             title: task.title,
             fields: others,
-            ...(ctx.source ? { source: ctx.source } : {}),
+            ...actorSourceMeta(ctx),
           },
         },
         tx,
@@ -561,57 +571,129 @@ export class TasksService {
 
   async update(ctx: OrgContext, taskId: string, input: UpdateTaskInput): Promise<TaskDetailDto> {
     await this.findWritable(ctx.organizationId, taskId); // 404 and archived-project checks
-
-    await this.prisma.$transaction(async (tx) => {
-      const task = await this.lockAndReload(tx, ctx.organizationId, taskId);
-      const changes: Change[] = [];
-      const data: Prisma.TaskUncheckedUpdateInput = {};
-      if (input.title !== undefined && input.title !== task.title) {
-        data.title = input.title;
-        changes.push({ field: 'title', oldValue: task.title, newValue: input.title });
-      }
-      if (input.description !== undefined && (input.description || null) !== task.description) {
-        data.description = input.description || null;
-        // The text itself can be long, so history only records that it changed.
-        changes.push({ field: 'description', oldValue: null, newValue: 'updated' });
-      }
-      if (input.priority !== undefined && input.priority !== task.priority) {
-        data.priority = input.priority;
-        changes.push({ field: 'priority', oldValue: task.priority, newValue: input.priority });
-      }
-      if (input.dueDate !== undefined && input.dueDate !== toDateStr(task.dueDate)) {
-        data.dueDate = fromDateStr(input.dueDate);
-        changes.push({
-          field: 'dueDate',
-          oldValue: toDateStr(task.dueDate),
-          newValue: input.dueDate,
-        });
-      }
-      if (input.estimate !== undefined && input.estimate !== task.estimate) {
-        data.estimate = input.estimate;
-        changes.push({
-          field: 'estimate',
-          oldValue: task.estimate === null ? null : String(task.estimate),
-          newValue: input.estimate === null ? null : String(input.estimate),
-        });
-      }
-      if (input.status !== undefined && input.status !== task.status) {
-        data.status = input.status;
-        data.completedAt = input.status === 'COMPLETED' ? new Date() : null;
-        changes.push({ field: 'status', oldValue: task.status, newValue: input.status });
-        // A task that changes column goes to the bottom of its new column.
-        data.position = await this.bottomPosition(
-          tx,
-          task.projectId,
-          input.status,
-          task.parentTaskId,
-          task.id,
-        );
-      }
-      if (Object.keys(data).length) await tx.task.update({ where: { id: task.id }, data });
-      await this.saveChanges(tx, ctx, task, changes);
-    });
+    await this.prisma.$transaction((tx) => this.applyUpdate(tx, ctx, taskId, input));
     return this.getDetail(ctx.organizationId, taskId);
+  }
+
+  private assertInScope(task: TaskRow, scope?: TaskScope): void {
+    if (
+      scope &&
+      (task.projectId !== scope.projectId || task.project.workspaceId !== scope.workspaceId)
+    ) {
+      throw new ForbiddenException('The task is outside the workflow’s scope');
+    }
+  }
+
+  /**
+   * The one place a task's own fields change, for a person's edit and for a workflow action alike
+   * (so a workflow can never skip a rule). It locks and re-reads the task, checks that the project
+   * accepts changes and, for a workflow, that the task is inside the workflow's scope, then writes
+   * the change with its history, activity and events. True only if something really changed.
+   */
+  private async applyUpdate(
+    tx: Prisma.TransactionClient,
+    actor: ChangeActor,
+    taskId: string,
+    input: UpdateTaskInput,
+    scope?: TaskScope,
+  ): Promise<boolean> {
+    const task = await this.lockAndReload(tx, actor.organizationId, taskId);
+    this.projects.assertWritable(task.project);
+    this.assertInScope(task, scope);
+    const changes: Change[] = [];
+    const data: Prisma.TaskUncheckedUpdateInput = {};
+    if (input.title !== undefined && input.title !== task.title) {
+      data.title = input.title;
+      changes.push({ field: 'title', oldValue: task.title, newValue: input.title });
+    }
+    if (input.description !== undefined && (input.description || null) !== task.description) {
+      data.description = input.description || null;
+      // The text itself can be long, so history only records that it changed.
+      changes.push({ field: 'description', oldValue: null, newValue: 'updated' });
+    }
+    if (input.priority !== undefined && input.priority !== task.priority) {
+      data.priority = input.priority;
+      changes.push({ field: 'priority', oldValue: task.priority, newValue: input.priority });
+    }
+    if (input.dueDate !== undefined && input.dueDate !== toDateStr(task.dueDate)) {
+      data.dueDate = fromDateStr(input.dueDate);
+      changes.push({
+        field: 'dueDate',
+        oldValue: toDateStr(task.dueDate),
+        newValue: input.dueDate,
+      });
+    }
+    if (input.estimate !== undefined && input.estimate !== task.estimate) {
+      data.estimate = input.estimate;
+      changes.push({
+        field: 'estimate',
+        oldValue: task.estimate === null ? null : String(task.estimate),
+        newValue: input.estimate === null ? null : String(input.estimate),
+      });
+    }
+    if (input.status !== undefined && input.status !== task.status) {
+      data.status = input.status;
+      data.completedAt = input.status === 'COMPLETED' ? new Date() : null;
+      changes.push({ field: 'status', oldValue: task.status, newValue: input.status });
+      // A task that changes column goes to the bottom of its new column.
+      data.position = await this.bottomPosition(
+        tx,
+        task.projectId,
+        input.status,
+        task.parentTaskId,
+        task.id,
+      );
+    }
+    if (Object.keys(data).length) await tx.task.update({ where: { id: task.id }, data });
+    await this.saveChanges(tx, actor, task, changes);
+    return changes.length > 0;
+  }
+
+  // ------------------------------------------- workflow entry points (inside a transaction)
+  // A workflow action calls these with the run's transaction. They go through exactly the same
+  // rules, history, activity and events as a person's change. Each returns true only if the task
+  // really changed, so an action that finds nothing to do writes nothing and announces nothing.
+
+  setStatusInTx(
+    tx: Prisma.TransactionClient,
+    actor: ChangeActor,
+    taskId: string,
+    status: TaskStatus,
+    scope: TaskScope,
+  ): Promise<boolean> {
+    return this.applyUpdate(tx, actor, taskId, { status }, scope);
+  }
+
+  setPriorityInTx(
+    tx: Prisma.TransactionClient,
+    actor: ChangeActor,
+    taskId: string,
+    priority: UpdateTaskInput['priority'],
+    scope: TaskScope,
+  ): Promise<boolean> {
+    return this.applyUpdate(tx, actor, taskId, { priority }, scope);
+  }
+
+  /** Adds one person to the assignees (the others stay). The person must be a member of the organization. */
+  addAssigneeInTx(
+    tx: Prisma.TransactionClient,
+    actor: ChangeActor,
+    taskId: string,
+    userId: string,
+    scope: TaskScope,
+  ): Promise<boolean> {
+    return this.applyAssignees(tx, actor, taskId, (current) => [...current, userId], scope);
+  }
+
+  /** Adds one label (the others stay). The label must belong to the task's project. */
+  addLabelInTx(
+    tx: Prisma.TransactionClient,
+    actor: ChangeActor,
+    taskId: string,
+    labelId: string,
+    scope: TaskScope,
+  ): Promise<boolean> {
+    return this.applyLabels(tx, actor, taskId, (current) => [...current, labelId], scope);
   }
 
   /** Drag-and-drop: change column and/or order. The server decides the exact position. */
@@ -711,95 +793,121 @@ export class TasksService {
     await this.findWritable(ctx.organizationId, taskId); // 404 and archived-project checks
     const wanted = [...new Set(userIds)];
     await this.assertOrgMembers(ctx.organizationId, wanted);
-
-    await this.prisma.$transaction(async (tx) => {
-      // Worked out from the locked, fresh copy: only people really added or removed count.
-      const fresh = await this.lockAndReload(tx, ctx.organizationId, taskId);
-      const before = fresh.assignees.map((a) => a.userId);
-      const added = wanted.filter((id) => !before.includes(id));
-      const removed = before.filter((id) => !wanted.includes(id));
-      if (!added.length && !removed.length) return;
-
-      const names = async (ids: string[]) =>
-        ids.length
-          ? (await tx.user.findMany({ where: { id: { in: ids } }, select: { name: true } }))
-              .map((u) => u.name)
-              .sort()
-              .join(', ')
-          : null;
-      const oldNames = await names(before);
-      const newNames = await names(wanted);
-      if (removed.length)
-        await tx.taskAssignee.deleteMany({ where: { taskId, userId: { in: removed } } });
-      if (added.length)
-        await tx.taskAssignee.createMany({ data: added.map((userId) => ({ taskId, userId })) });
-      const historyIds = await this.saveChanges(tx, ctx, fresh, [
-        { field: 'assignees', oldValue: oldNames, newValue: newNames },
-      ]);
-      if (added.length) {
-        // Only people who were newly added count; removing someone is not an assignment.
-        await this.events.assigned(
-          tx,
-          ctx,
-          { id: fresh.id, projectId: fresh.projectId, workspaceId: fresh.project.workspaceId },
-          added,
-          historyIds.get('assignees')!,
-        );
-        await this.activity.record(
-          {
-            organizationId: ctx.organizationId,
-            projectId: fresh.projectId,
-            actorId: ctx.userId,
-            type: 'task.assigned',
-            entityType: 'task',
-            entityId: fresh.id,
-            metadata: {
-              key: `${fresh.project.key}-${fresh.number}`,
-              title: fresh.title,
-              userIds: added,
-            },
-          },
-          tx,
-        );
-      }
-    });
+    await this.prisma.$transaction((tx) => this.applyAssignees(tx, ctx, taskId, () => wanted));
     return this.getDetail(ctx.organizationId, taskId);
+  }
+
+  /**
+   * Changes the assignees to `next(current list)`, for a person and for a workflow alike. Works from
+   * the locked, fresh list: only people really added or removed count, and only newly added people
+   * are announced. Newly added people must belong to the organization. True only if something changed.
+   */
+  private async applyAssignees(
+    tx: Prisma.TransactionClient,
+    actor: ChangeActor,
+    taskId: string,
+    next: (current: string[]) => string[],
+    scope?: TaskScope,
+  ): Promise<boolean> {
+    const fresh = await this.lockAndReload(tx, actor.organizationId, taskId);
+    this.projects.assertWritable(fresh.project);
+    this.assertInScope(fresh, scope);
+    const before = fresh.assignees.map((a) => a.userId);
+    const wanted = [...new Set(next(before))];
+    const added = wanted.filter((id) => !before.includes(id));
+    const removed = before.filter((id) => !wanted.includes(id));
+    if (!added.length && !removed.length) return false;
+    await this.assertOrgMembers(actor.organizationId, added, tx);
+
+    const names = async (ids: string[]) =>
+      ids.length
+        ? (await tx.user.findMany({ where: { id: { in: ids } }, select: { name: true } }))
+            .map((u) => u.name)
+            .sort()
+            .join(', ')
+        : null;
+    const oldNames = await names(before);
+    const newNames = await names(wanted);
+    if (removed.length)
+      await tx.taskAssignee.deleteMany({ where: { taskId, userId: { in: removed } } });
+    if (added.length)
+      await tx.taskAssignee.createMany({ data: added.map((userId) => ({ taskId, userId })) });
+    const historyIds = await this.saveChanges(tx, actor, fresh, [
+      { field: 'assignees', oldValue: oldNames, newValue: newNames },
+    ]);
+    if (added.length) {
+      // Only people who were newly added count; removing someone is not an assignment.
+      await this.events.assigned(
+        tx,
+        actor,
+        { id: fresh.id, projectId: fresh.projectId, workspaceId: fresh.project.workspaceId },
+        added,
+        historyIds.get('assignees')!,
+      );
+      await this.activity.record(
+        {
+          organizationId: actor.organizationId,
+          projectId: fresh.projectId,
+          actorId: actor.userId,
+          type: 'task.assigned',
+          entityType: 'task',
+          entityId: fresh.id,
+          metadata: {
+            key: `${fresh.project.key}-${fresh.number}`,
+            title: fresh.title,
+            userIds: added,
+            ...actorSourceMeta(actor),
+          },
+        },
+        tx,
+      );
+    }
+    return true;
   }
 
   async setLabels(ctx: OrgContext, taskId: string, labelIds: string[]): Promise<TaskDetailDto> {
     const task = await this.findWritable(ctx.organizationId, taskId);
     const wanted = [...new Set(labelIds)];
     await this.assertProjectLabels(task.projectId, wanted);
+    await this.prisma.$transaction((tx) => this.applyLabels(tx, ctx, taskId, () => wanted));
+    return this.getDetail(ctx.organizationId, taskId);
+  }
 
-    const before = task.labels.map((l) => l.labelId);
+  /** Changes the labels to `next(current list)`, for a person and for a workflow alike. */
+  private async applyLabels(
+    tx: Prisma.TransactionClient,
+    actor: ChangeActor,
+    taskId: string,
+    next: (current: string[]) => string[],
+    scope?: TaskScope,
+  ): Promise<boolean> {
+    const fresh = await this.lockAndReload(tx, actor.organizationId, taskId);
+    this.projects.assertWritable(fresh.project);
+    this.assertInScope(fresh, scope);
+    const before = fresh.labels.map((l) => l.labelId);
+    const wanted = [...new Set(next(before))];
     const added = wanted.filter((id) => !before.includes(id));
     const removed = before.filter((id) => !wanted.includes(id));
-    if (added.length || removed.length) {
-      const names = async (ids: string[]) =>
-        ids.length
-          ? (
-              await this.prisma.label.findMany({
-                where: { id: { in: ids } },
-                select: { name: true },
-              })
-            )
-              .map((l) => l.name)
-              .sort()
-              .join(', ')
-          : null;
-      const oldNames = await names(before);
-      const newNames = await names(wanted);
-      await this.prisma.$transaction(async (tx) => {
-        if (removed.length)
-          await tx.taskLabel.deleteMany({ where: { taskId, labelId: { in: removed } } });
-        if (added.length)
-          await tx.taskLabel.createMany({ data: added.map((labelId) => ({ taskId, labelId })) });
-        await this.saveChanges(tx, ctx, task, [
-          { field: 'labels', oldValue: oldNames, newValue: newNames },
-        ]);
-      });
-    }
-    return this.getDetail(ctx.organizationId, taskId);
+    if (!added.length && !removed.length) return false;
+    await this.assertProjectLabels(fresh.projectId, added, tx);
+
+    const names = async (ids: string[]) =>
+      ids.length
+        ? (await tx.label.findMany({ where: { id: { in: ids } }, select: { name: true } }))
+            .map((l) => l.name)
+            .sort()
+            .join(', ')
+        : null;
+    const oldNames = await names(before);
+    const newNames = await names(wanted);
+    if (removed.length)
+      await tx.taskLabel.deleteMany({ where: { taskId, labelId: { in: removed } } });
+    if (added.length)
+      await tx.taskLabel.createMany({ data: added.map((labelId) => ({ taskId, labelId })) });
+    await this.saveChanges(tx, actor, fresh, [
+      { field: 'labels', oldValue: oldNames, newValue: newNames },
+    ]);
+    return true;
   }
 
   // ----------------------------------------------------------- dependencies

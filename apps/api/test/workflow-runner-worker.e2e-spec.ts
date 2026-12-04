@@ -28,6 +28,7 @@ describe('Workflow runner with the Phase 9 worker (e2e)', () => {
   let project: { id: string };
   let calls: { step: number; attempt: number }[];
   let hook: ((c: ActionContext) => void) | null;
+  let originals: [(typeof TYPES)[number], ReturnType<WorkflowActionRegistry['get']>][];
   let n = 0;
 
   beforeAll(async () => {
@@ -40,6 +41,8 @@ describe('Workflow runner with the Phase 9 worker (e2e)', () => {
     config.backoffMs = 20;
     await resetDatabase(app);
     w = await buildWorld(app);
+    originals = TYPES.map((t) => [t, registry.get(t)]);
+    for (const type of TYPES) registry.unregister(type);
     for (const type of TYPES) {
       registry.register(type, async (c) => {
         calls.push({ step: c.stepIndex, attempt: c.attempt });
@@ -51,7 +54,10 @@ describe('Workflow runner with the Phase 9 worker (e2e)', () => {
     worker.start();
   });
   afterAll(async () => {
-    for (const type of TYPES) registry.unregister(type);
+    for (const [type, handler] of originals) {
+      registry.unregister(type);
+      registry.register(type, handler!);
+    }
     await worker.stop();
     await app.get(QueueConnection).queue.obliterate({ force: true });
     await app.close();
