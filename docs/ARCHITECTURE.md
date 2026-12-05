@@ -172,7 +172,7 @@ Everything that touches GitHub goes through one class (`GitHubClient`): fixed ti
 Public: `/`, `/login`, `/register`, `/forgot-password`.
 **As built in Phase 4:** `/dashboard` (redirects), `/organizations/new`, `/invite/:token`, `/settings/profile`, and under `/o/:orgSlug/`: `dashboard`, the planned module pages, and `settings/{profile,organization,workspace,members}`. The list below is the full target.
 
-Private (inside app shell): `/organizations/new`, `/o/:orgSlug/dashboard`, `/o/:orgSlug/my-tasks`, `/o/:orgSlug/projects`, `.../projects/:id` (overview, board, list, calendar tabs), `.../tasks/:id`, `/documents`, `/documents/:id`, `/messages` (channels + DMs), `/sprints`, `/automations` (list), `/automations/new`, `/automations/:id` (builder, read-only for non-managers or archived), `/automations/:id/history`, `/automations/:id/history/:executionId`, `/github`, `/analytics`, `/notifications`, `/settings/profile`, `/settings/organization`, `/settings/workspace`, `/settings/members`.
+Private (inside app shell): `/organizations/new`, `/o/:orgSlug/dashboard`, `/o/:orgSlug/my-tasks`, `/o/:orgSlug/projects`, `.../projects/:id` (overview, board, list, calendar tabs), `.../tasks/:id`, `/documents`, `/documents/:id`, `/messages` (channels + DMs), `/sprints`, `/automations` (list), `/automations/new`, `/automations/:id` (builder, read-only for non-managers or archived), `/automations/:id/history`, `/automations/:id/history/:executionId`, `/github`, `/analytics` (tabs Overview, Tasks, Sprints, Automations; filters in the address: `from`, `to`, `workspace`, `project`, `tab`), `/notifications`, `/settings/profile`, `/settings/organization`, `/settings/workspace`, `/settings/members`.
 Server state via TanStack Query; small client state (current org/workspace, UI) via Zustand; forms via React Hook Form + Zod.
 
 ### 9b. Organization API (implemented in Phase 4)
@@ -297,7 +297,7 @@ Outside the organization prefix: `GET /github/callback` (login required; checks 
 
 Related changes: `githubMergeCompletes` (boolean, default false) on projects (`PATCH` needs `project:manage`); `githubLinks` on the task detail; task history `actor` can be `null` ("System"); new activity types `task.pr_linked` and `task.pr_merged`.
 
-### 9h. Analytics API (Phase 12, built; see ADR-033)
+### 9h. Analytics API and screen (Phase 12, built; see ADR-033)
 
 All read-only, under `/organizations/:orgId/analytics`, for every member (`content:read`). Filters on every call: `workspaceId`, `projectId`, `from`, `to` (`YYYY-MM-DD`, UTC, at most 366 days, default last 30).
 

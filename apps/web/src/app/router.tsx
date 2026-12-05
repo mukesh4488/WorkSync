@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-do
 import { AppShell } from '@/components/layout/app-shell';
 import { ComingSoon } from '@/components/layout/coming-soon';
 import { EXTRA_PLANNED_ROUTES, NAV_ITEMS } from '@/components/layout/nav-config';
+import { AnalyticsPage } from '@/features/analytics/analytics-page';
 import { AutomationsPage } from '@/features/automations/automations-page';
 import { ExecutionPage } from '@/features/automations/execution-page';
 import { HistoryPage } from '@/features/automations/history-page';
@@ -124,6 +125,7 @@ export const router = createBrowserRouter([
               { path: 'automations/:workflowId', element: <EditWorkflowPage /> },
               { path: 'automations/:workflowId/history', element: <HistoryPage /> },
               { path: 'automations/:workflowId/history/:executionId', element: <ExecutionPage /> },
+              { path: 'analytics', element: <AnalyticsPage /> },
               { path: 'sprints', element: <SprintsPage /> },
               { path: 'sprints/:sprintId', element: <SprintPage /> },
               ...plannedRoutes,

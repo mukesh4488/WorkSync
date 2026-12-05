@@ -78,10 +78,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Analytics',
     to: '/analytics',
     icon: ChartColumn,
-    status: 'planned',
-    phase: 12,
-    summary: 'Understand progress with real project data.',
-    planned: ['Completion rates and workload charts', 'Overdue work', 'Date and project filters'],
+    status: 'ready',
   },
   { label: 'Settings', to: '/settings/profile', icon: Settings, status: 'ready' },
 ];
