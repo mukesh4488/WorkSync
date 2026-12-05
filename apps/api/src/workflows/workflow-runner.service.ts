@@ -10,7 +10,13 @@ import {
 } from '@worksync/shared';
 import { UnrecoverableError } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
+import { randomUUID } from 'node:crypto';
+import {
+  NOTIFY_WORKFLOW_FAILED,
+  type NotifyWorkflowFailedPayload,
+} from '../notifications/notification-events';
 import type { OutboxMessage } from '../queue/outbox-handlers';
+import { OutboxService } from '../queue/outbox.service';
 import { QueueConfig } from '../queue/queue.config';
 import { OrgChangeRelay } from '../realtime/org-change-relay';
 import { PermanentActionError, WorkflowActionRegistry, type ActionResult } from './action-registry';
@@ -73,6 +79,7 @@ export class WorkflowRunner {
     private readonly actions: WorkflowActionRegistry,
     private readonly queue: QueueConfig,
     private readonly relay: OrgChangeRelay,
+    private readonly outbox: OutboxService,
   ) {}
 
   /** The outbox handler. Throws only when the job should be tried again. */
@@ -350,6 +357,20 @@ export class WorkflowRunner {
       where: { id: ex.id },
       data: { status, finishedAt: new Date(), error: reason },
     });
+    if (status === 'FAILED') {
+      // A run that ENDS as failed (not one that will be retried) tells the workflow's creator.
+      // Same transaction as the status change; a manual retry that fails again is a new ending.
+      const payload: NotifyWorkflowFailedPayload = {
+        workflowId: ex.workflowId,
+        executionId: ex.id,
+      };
+      await this.outbox.add(tx, {
+        organizationId: ex.organizationId,
+        type: NOTIFY_WORKFLOW_FAILED,
+        payload: { ...payload },
+        dedupeKey: `${NOTIFY_WORKFLOW_FAILED}:${ex.id}:${randomUUID()}`,
+      });
+    }
     if (status === 'SUCCEEDED') return { kind: 'succeeded' };
     if (status === 'SKIPPED') return { kind: 'skipped', reason: reason ?? '' };
     return { kind: 'failed', error: reason ?? '' };

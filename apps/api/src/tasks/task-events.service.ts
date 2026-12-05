@@ -7,6 +7,10 @@ import {
   type TaskStatus,
   type WorkflowTaskEventType,
 } from '@worksync/shared';
+import {
+  NOTIFY_TASK_ASSIGNED,
+  type NotifyTaskAssignedPayload,
+} from '../notifications/notification-events';
 import { OutboxService } from '../queue/outbox.service';
 import type { ChangeActor } from './change-actor';
 
@@ -116,6 +120,20 @@ export class TaskEventsService {
         { ...this.common(actor, task), event: 'task.assigned', userId },
         `task.assigned:${task.id}:${changeKey}:${userId}`,
       );
+      // The same change also notifies the person (never the one who made it). Same transaction,
+      // same stable key, so it is saved or lost with the assignment and never doubled.
+      const payload: NotifyTaskAssignedPayload = {
+        taskId: task.id,
+        projectId: task.projectId,
+        recipientId: userId,
+        actorId: actor.userId,
+      };
+      await this.outbox.add(tx, {
+        organizationId: actor.organizationId,
+        type: NOTIFY_TASK_ASSIGNED,
+        payload: { ...payload },
+        dedupeKey: `${NOTIFY_TASK_ASSIGNED}:${task.id}:${changeKey}:${userId}`,
+      });
     }
   }
 

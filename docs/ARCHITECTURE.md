@@ -153,6 +153,8 @@ Everything that touches GitHub goes through one class (`GitHubClient`): fixed ti
 
 **Notification hints (Phase 11, slice 2).** `notify` (inside the change's transaction) → commit → `announce` → `OrgChangeRelay.publishNotification` → (API process: Socket.IO directly; worker process: Redis channel `<prefix>:realtime:notification`, forwarded by the API) → room `user:<recipientId>` → event `notification:created` `{organizationId, notificationId}`. Malformed or over-stuffed notes on the channel are dropped, and the recipient id is used only to pick the room.
 
+**Notification triggers (Phase 11, slice 3).** `TaskEventsService.assigned` (same transaction as the assignment) and `WorkflowRunner.finish` (when a run ends FAILED) each add an outbox message (`notification.task_assigned`, `notification.workflow_failed`). The worker's `NotificationEventHandler` re-checks tenant, membership, role and preferences, saves the notification (dedupe key = message id), and after commit calls `announce`.
+
 ## 8. API conventions
 
 - Base path `/api/v1`. JSON. Plural nouns: `/organizations/:orgId/projects`.

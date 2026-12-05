@@ -53,17 +53,18 @@ describe('Task events and the worker (e2e)', () => {
       .patch(`${API}/organizations/${w.org.id}/tasks/${t.id}`)
       .send({ status: 'IN_PROGRESS' })
       .expect(200);
-    expect(await prisma.outboxEvent.count({ where: { status: 'PENDING' } })).toBe(3);
+    // created, assigned, status changed, and the notification for the assignment (Phase 11)
+    expect(await prisma.outboxEvent.count({ where: { status: 'PENDING' } })).toBe(4);
 
     await app.get(OutboxDispatcher).dispatchBatch();
     await until(
-      async () => (await prisma.outboxEvent.count({ where: { attempts: { gt: 0 } } })) === 3,
+      async () => (await prisma.outboxEvent.count({ where: { attempts: { gt: 0 } } })) === 4,
     );
     await until(
       async () =>
-        (await prisma.outboxEvent.count({ where: { lastError: null, attempts: 1 } })) === 3,
+        (await prisma.outboxEvent.count({ where: { lastError: null, attempts: 1 } })) === 4,
     );
-    expect(await prisma.outboxEvent.count({ where: { status: 'DISPATCHED' } })).toBe(3);
+    expect(await prisma.outboxEvent.count({ where: { status: 'DISPATCHED' } })).toBe(4);
     expect(await prisma.outboxEvent.count({ where: { status: 'FAILED' } })).toBe(0);
   });
 });
