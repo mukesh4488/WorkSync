@@ -140,6 +140,17 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Decision:** User-typed search text is escaped (`%`, `_`, `\`) before use in a "contains" search. Prisma passes the text to SQL `LIKE` unchanged; without escaping, searching for `%` matched everything (found by an end-to-end test). Queries were already parameterized (no SQL injection); this fixes search correctness.
 
+## ADR-035 — Testing strategy: inventory over lists, real chains, honest test doubles (2026-12-07)
+
+**Decision (in plain English).**
+
+1. **Protection is checked from what the application really registers, not from a list someone keeps.** `route-inventory.e2e-spec.ts` reads every route (method, path, guards, permission, public and CSRF flags) from the running app and compares it with short, reviewed lists of exceptions (public routes, CSRF exemptions, user-level routes, any-member routes, read-level mutations). A new route that forgets `MembershipGuard`, a permission, or is accidentally public fails the test until a person reviews and lists it. The same test then calls every private route as an anonymous caller (401), with a wrong CSRF header or a foreign origin (403), as a non-member (the same "Organization not found" 404, also for organizations that do not exist) and as every role that lacks the route's permission (403). Mutating routes are only sent calls the guards must reject, so nothing changes. Mutation checks confirmed that dropping a permission, weakening it to read-only, making a route public, removing the CSRF or origin check, or answering outsiders differently each fail the suite.
+2. **Real chains, not only parts.** `cross-service.e2e-spec.ts` runs signed webhook → pipeline → outbox → Redis queue → worker → workflow → task change → outbox → worker → notification → what the person reads through the API, including a workflow that really fails, a duplicate delivery, and Redis being unreachable then back.
+3. **Test doubles say what they do not prove.** Object storage in tests is a real MinIO when `S3_ENDPOINT` is configured and an in-process S3-compatible double otherwise (`test/fake-s3.ts`, no dependency); its file header lists what it cannot verify. Real-MinIO verification stays a release requirement (`SETUP_GUIDE.md` 3b). The same idea applies to the GitHub and AI fakes.
+4. **Never weaken a check to get green.** A failing security test is a defect to fix in the code, or, if the test was wrong, a reviewed change to the test with the reason written next to it.
+
+**Slices.** 1 backend integration, tenant isolation, authorization · 2 browser end-to-end (Playwright) · 3 performance, responsive checks, stabilization.
+
 ## ADR-034 — AI: a replaceable provider, measured risks, facts in and plain text out (2026-12-06)
 
 **Decision (in plain English).**

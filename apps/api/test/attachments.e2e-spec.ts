@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { StorageService } from '../src/storage/storage.service';
+import { TestStorage, useTestStorage } from './fake-s3';
 import { browser, createTestApp, resetDatabase, STRONG_PASSWORD } from './helpers';
 import { TestUser } from './org-helpers';
 import { API, buildWorld, mkProject, mkTask, resetProjectData, World } from './project-helpers';
@@ -21,7 +22,12 @@ const binary = (res: request.Response, cb: (err: Error | null, body: Buffer) => 
   res.on('end', () => cb(null, Buffer.concat(chunks)));
 };
 
-describe('Attachments (e2e, real MinIO storage)', () => {
+// Marks (at load time) whether a real S3 endpoint was configured before the double started.
+if (process.env.S3_ENDPOINT) process.env.S3_ENDPOINT_AT_LOAD = '1';
+
+// Runs against a real MinIO when S3_ENDPOINT is set; otherwise against the in-process S3 double.
+describe('Attachments (e2e, object storage)', () => {
+  let objectStore: TestStorage;
   let app: INestApplication;
   let prisma: PrismaService;
   let storage: StorageService;
@@ -30,6 +36,7 @@ describe('Attachments (e2e, real MinIO storage)', () => {
   let taskId: string;
 
   beforeAll(async () => {
+    objectStore = await useTestStorage();
     app = await createTestApp();
     prisma = app.get(PrismaService);
     storage = app.get(StorageService);
@@ -38,6 +45,7 @@ describe('Attachments (e2e, real MinIO storage)', () => {
   });
   afterAll(async () => {
     await app.close();
+    await objectStore.stop();
   });
   beforeEach(async () => {
     await resetProjectData(app);
@@ -241,6 +249,33 @@ describe('Attachments (e2e, real MinIO storage)', () => {
       await storage.deleteMany([await keyOf(up.body.attachment.id)]);
       expect((await download(w.member, up.body.attachment.id)).status).toBe(404);
     });
+
+    // Needs the in-process double: it can be switched to "outage" on demand.
+    const withDouble = () => (process.env.S3_ENDPOINT_AT_LOAD ? it.skip : it);
+    withDouble()('answers 503 and keeps no database row when the storage is down', async () => {
+      const before = await prisma.attachment.count();
+      objectStore.fake!.failWith = 500;
+      try {
+        const res = await upload(w.member, PNG, 'logo.png');
+        expect(res.status).toBe(503);
+        expect(JSON.stringify(res.body)).not.toMatch(/127\.0\.0\.1|Simulated|S3_/);
+      } finally {
+        objectStore.fake!.failWith = null;
+      }
+      expect(await prisma.attachment.count()).toBe(before);
+      expect((await upload(w.member, PNG, 'logo.png')).status).toBe(201); // recovers by itself
+    });
+
+    withDouble()(
+      'never sends a client-chosen name or another organization into a key',
+      async () => {
+        const res = await upload(w.member, PNG, '../../etc/passwd.png');
+        expect(res.status).toBe(201);
+        const stored = objectStore.fake!.keys('worksync-test-files');
+        expect(stored.length).toBeGreaterThan(0);
+        expect(stored.every((k) => !k.includes('..') && !k.includes('passwd'))).toBe(true);
+      },
+    );
   });
 
   // ============================================================== deleting

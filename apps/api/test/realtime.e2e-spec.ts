@@ -15,6 +15,7 @@ import {
 import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { TestStorage, useTestStorage } from './fake-s3';
 import { createTestApp, resetDatabase, setCookies, STRONG_PASSWORD } from './helpers';
 import { TestUser } from './org-helpers';
 import { API, buildWorld, mkProject, mkTask, resetProjectData, World } from './project-helpers';
@@ -28,8 +29,10 @@ describe('Real-time (e2e, real Socket.IO connections)', () => {
   let w: World;
   let project: { id: string };
   const open: Socket[] = [];
+  let objectStore: TestStorage;
 
   beforeAll(async () => {
+    objectStore = await useTestStorage();
     app = await createTestApp();
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address() as { port: number };
@@ -39,6 +42,7 @@ describe('Real-time (e2e, real Socket.IO connections)', () => {
   });
   afterAll(async () => {
     await app.close();
+    await objectStore.stop();
   });
   beforeEach(async () => {
     await resetProjectData(app);

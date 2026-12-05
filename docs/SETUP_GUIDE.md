@@ -108,7 +108,16 @@ Unit and component tests for the API and the website. Expected: `Tests: 76 passe
 npm run test:e2e
 ```
 
-End-to-end tests. They automatically create and use a separate database called `worksync_test`, so your real data is never touched. Expected: `Tests: 251 passed`. Docker (Postgres **and MinIO**) must be running; attachment tests use a separate bucket, `worksync-test-files`, that is emptied before each run.
+End-to-end tests. They automatically create and use a separate database called `worksync_test`, so your real data is never touched. Postgres and Redis must be running (Docker). The expected result is every test passing; the exact counts are in `IMPLEMENTATION_STATUS.md` (the number grows with each phase).
+
+**File attachments in tests.** If `S3_ENDPOINT` is set in `.env` (for example your local MinIO), the attachment tests use that real MinIO with a separate bucket, `worksync-test-files`, which is emptied before each run. If it is **not** set, the tests start a small in-process S3 stand-in (`apps/api/test/fake-s3.ts`) so the suite runs anywhere. The stand-in proves WorkSync's own logic (keys, headers, who may download, cleanup on delete, behaviour when storage is down). It does **not** verify request signatures, bucket policies, TLS, large uploads or MinIO-specific behaviour, so before a release, also run the attachment tests once with MinIO running and `S3_ENDPOINT` set:
+
+```powershell
+docker compose up -d
+npm run test:e2e -w @worksync/api -- test/attachments.e2e-spec.ts test/realtime.e2e-spec.ts
+```
+
+Expect the same tests to pass, with the two "storage is down" tests skipped (they need the stand-in).
 
 ## 3c. Useful commands
 
