@@ -59,10 +59,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Automations',
     to: '/automations',
     icon: Workflow,
-    status: 'planned',
-    phase: 10,
-    summary: 'Automate work with triggers, conditions and actions.',
-    planned: ['Visual workflow builder', 'Execution history and retries', 'GitHub-triggered rules'],
+    status: 'ready',
   },
   {
     label: 'GitHub',

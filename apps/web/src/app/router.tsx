@@ -2,6 +2,10 @@ import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-do
 import { AppShell } from '@/components/layout/app-shell';
 import { ComingSoon } from '@/components/layout/coming-soon';
 import { EXTRA_PLANNED_ROUTES, NAV_ITEMS } from '@/components/layout/nav-config';
+import { AutomationsPage } from '@/features/automations/automations-page';
+import { ExecutionPage } from '@/features/automations/execution-page';
+import { HistoryPage } from '@/features/automations/history-page';
+import { EditWorkflowPage, NewWorkflowPage } from '@/features/automations/workflow-editor-page';
 import { ChatPage } from '@/features/chat/chat-page';
 import { DocumentPage } from '@/features/documents/document-page';
 import { DocumentsPage } from '@/features/documents/documents-page';
@@ -112,6 +116,11 @@ export const router = createBrowserRouter([
                   { path: 'settings', element: <ProjectSettingsPage /> },
                 ],
               },
+              { path: 'automations', element: <AutomationsPage /> },
+              { path: 'automations/new', element: <NewWorkflowPage /> },
+              { path: 'automations/:workflowId', element: <EditWorkflowPage /> },
+              { path: 'automations/:workflowId/history', element: <HistoryPage /> },
+              { path: 'automations/:workflowId/history/:executionId', element: <ExecutionPage /> },
               { path: 'sprints', element: <SprintsPage /> },
               { path: 'sprints/:sprintId', element: <SprintPage /> },
               ...plannedRoutes,
