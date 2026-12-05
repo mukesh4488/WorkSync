@@ -187,6 +187,13 @@ The 19 MinIO failures need the object-storage container, which this environment 
 - **Not in slice 1 (by design):** collaboration with an API-issued login cookie is covered in slice 2 (a real browser logs in through the API and opens a document on the collaboration server). The collaboration suite (39 tests) already covers access, restricted documents, revoked access and limits against its own database.
 - **Result after slice 1:** API e2e **1055 passed, 0 failed (42 suites)**.
 
+### Phase 14, slice 2 (done): browser end-to-end tests
+
+- `e2e/` with `playwright.config.ts`, a global setup (fresh `worksync_e2e` database, migrations, background worker), a support layer that seeds through the API, and **16 journeys in 9 files**, all passing in about 30 seconds: sign up, create an organization, sign out, sign in and return to the page you wanted; wrong password; **automatic token refresh** (an expired access token is replaced by exactly one shared refresh and the person stays signed in; a change made with an expired token is refreshed, retried and saved; a revoked refresh token ends the session; no cookie goes to the login page); invitation by link, accept, one-time use and a link for another e-mail refused; project board (create a task, comment, move it, saved after reload; a viewer cannot create and the server refuses it); another organization's links show nothing and the API answers 404; **two browsers editing one document at once** with the real collaboration server and the API's login cookie, saved and reloaded; a restricted document closed to a member; **live chat** between two people and a private channel closed to a third; **a task created in the browser runs a real automation through the queue and worker, and the assignee's bell updates live and links to the task**; analytics numbers equal the real tasks; AI shows "not set up" while measured risks still work; a sprint started and completed in the page, status confirmed on the server.
+- Mutation checks: breaking the web client's refresh fails 2 of the 4 refresh journeys (the other two do not use it); showing "New task" to viewers fails the board journey.
+- Setup change in product code: only `apps/web/vite.config.ts` now reads `WORKSYNC_API_URL` / `WORKSYNC_COLLAB_URL` (defaults unchanged) so the test stack can use other ports. Dependency added: `@playwright/test` (dev).
+- Defects found in slice 2: none in product code. Test selectors needed adjusting to how the pages are really built (for example, a newly created task opens its side panel at once).
+
 ## Next development task
 
 Your review of Phase 13. Nothing else is started.

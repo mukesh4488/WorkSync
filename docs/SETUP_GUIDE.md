@@ -119,6 +119,16 @@ npm run test:e2e -w @worksync/api -- test/attachments.e2e-spec.ts test/realtime.
 
 Expect the same tests to pass, with the two "storage is down" tests skipped (they need the stand-in).
 
+**Browser tests (Playwright).** These drive a real Chromium through real user journeys against a complete, separate stack (API, background worker, collaboration server and the built website) on their own ports (4100, 4101, 4173) and their own database `worksync_e2e`, which is recreated on every run. They never touch a development stack or its data. Postgres and Redis must be running, and the project must be built:
+
+```powershell
+npm run build
+npx playwright install chromium   # once; skip it if a Chromium is already installed
+npm run test:browser:built        # or: npm run test:browser (builds first)
+```
+
+On a machine with a Chromium already installed, set `PLAYWRIGHT_CHROMIUM_PATH` to its executable. Test people and organizations are created through the API with unique names, so tests are independent and nothing needs cleaning up. Failed tests leave a screenshot in `e2e/.results/` (ignored by git).
+
 ## 3c. Useful commands
 
 | Command                             | What it does                                |

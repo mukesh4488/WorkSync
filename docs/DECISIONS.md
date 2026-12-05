@@ -149,6 +149,8 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 3. **Test doubles say what they do not prove.** Object storage in tests is a real MinIO when `S3_ENDPOINT` is configured and an in-process S3-compatible double otherwise (`test/fake-s3.ts`, no dependency); its file header lists what it cannot verify. Real-MinIO verification stays a release requirement (`SETUP_GUIDE.md` 3b). The same idea applies to the GitHub and AI fakes.
 4. **Never weaken a check to get green.** A failing security test is a defect to fix in the code, or, if the test was wrong, a reviewed change to the test with the reason written next to it.
 
+5. **Browser tests run a whole separate stack.** `e2e/` (Playwright, one dev dependency, `@playwright/test` pinned to the installed browser build) starts the API, the background worker, the collaboration server and the built website on their own ports against their own database, recreated each run. Test data is made through the real API with unique names, so tests are independent; the journey under test is always driven through the page. No arbitrary sleeps: every wait is an assertion on something visible. An access token's expiry is reproduced by putting a correctly signed, already-expired token in the cookie (waiting 15 real minutes is not an option), which is exactly what the server sees. Mutation checks (refresh broken in the web client; the "New task" button shown to viewers) each fail the browser suite.
+
 **Slices.** 1 backend integration, tenant isolation, authorization · 2 browser end-to-end (Playwright) · 3 performance, responsive checks, stabilization.
 
 ## ADR-034 — AI: a replaceable provider, measured risks, facts in and plain text out (2026-12-06)
