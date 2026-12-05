@@ -297,6 +297,16 @@ Outside the organization prefix: `GET /github/callback` (login required; checks 
 
 Related changes: `githubMergeCompletes` (boolean, default false) on projects (`PATCH` needs `project:manage`); `githubLinks` on the task detail; task history `actor` can be `null` ("System"); new activity types `task.pr_linked` and `task.pr_merged`.
 
+### 9h. Analytics API (Phase 12, built; see ADR-033)
+
+All read-only, under `/organizations/:orgId/analytics`, for every member (`content:read`). Filters on every call: `workspaceId`, `projectId`, `from`, `to` (`YYYY-MM-DD`, UTC, at most 366 days, default last 30).
+
+| Call         | Returns                                                                                                                                                                                                                                 |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /tasks` | `summary` (total, open, completed, cancelled, overdue, completion rate), `byStatus`, `byPriority`, `workload` (open tasks per person, unassigned), `series` (created and completed per day), `cycle` (completed in range, average days) |
+
+Snapshot numbers (everything but `series` and `cycle`) ignore the date range.
+
 ## 10. Environments
 
 Local: apps run on the host (`npm run dev`); Postgres, Redis, MinIO run in Docker Compose. Production: all apps containerised; migrations run as a separate step; health endpoints `/health` on each service.

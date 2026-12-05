@@ -14,3 +14,4 @@ export * from './chat';
 export * from './github';
 export * from './workflows';
 export * from './notifications';
+export * from './analytics';

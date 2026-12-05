@@ -13,6 +13,7 @@ import { CsrfGuard } from './common/csrf.guard';
 import { DocumentsModule } from './documents/documents.module';
 import { GitHubModule } from './github/github.module';
 import { SprintsModule } from './sprints/sprints.module';
+import { AnalyticsModule } from './analytics/analytics.module';
 import { Env, validateEnv } from './config/env';
 import { HealthController } from './health/health.controller';
 import { OrganizationsModule } from './organizations/organizations.module';
@@ -76,6 +77,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     DocumentsModule,
     ChatModule,
     SprintsModule,
+    AnalyticsModule,
     GitHubModule,
     WorkflowsModule,
     NotificationsModule,

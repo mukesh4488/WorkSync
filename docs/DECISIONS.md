@@ -140,6 +140,19 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Decision:** User-typed search text is escaped (`%`, `_`, `\`) before use in a "contains" search. Prisma passes the text to SQL `LIKE` unchanged; without escaping, searching for `%` matched everything (found by an end-to-end test). Queries were already parameterized (no SQL injection); this fixes search correctness.
 
+## ADR-033 — Analytics: real queries on the real tables, no copies (2026-12-06)
+
+**Decision (in plain English).**
+
+1. **No analytics tables, no cached numbers.** Every figure is computed from the real tables when asked (grouped queries), so it cannot drift from the records. Indexes that already exist (organization, project, status, due date) serve these queries.
+2. **Two kinds of numbers, never mixed.** _Snapshot_ numbers describe tasks as they are now (counts by status and priority, overdue, workload). _Activity_ numbers describe what happened inside the date range (created and completed per UTC day, average days to complete). The date range changes only the activity numbers, and the response says which range was used.
+3. **One set of filters** everywhere: `workspaceId`, `projectId`, `from`, `to`. Ids are checked against the organization (another tenant's id is "not found"), a project must belong to the chosen workspace, the range is at most 366 days and defaults to the last 30 (UTC days, both ends included). Archived projects are left out unless one is picked on purpose.
+4. **Who may read:** every member of the organization (`content:read`), because analytics only summarizes data every member can already open. Analytics never returns titles, descriptions or comments, only counts, ids of people and their names.
+5. **Honest edge cases:** no tasks gives `completionRate: null` (never a fake 0% or 100%); a task with two assignees counts once for each person; cancelled work is never overdue and never counted as open; workload shows the busiest 20 people and says when it was cut.
+6. **Charts are plain SVG** (as the sprint burndown already is). No chart library is added.
+
+**Slices.** 1 task analytics API · 2 sprint and workflow analytics API · 3 the Analytics screen.
+
 ## ADR-032 — Notifications: ids-only, re-checked on read, idempotent (2026-12-06)
 
 **Decision (in plain English).**
