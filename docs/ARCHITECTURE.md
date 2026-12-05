@@ -309,6 +309,20 @@ All read-only, under `/organizations/:orgId/analytics`, for every member (`conte
 
 Snapshot numbers of `/tasks` (everything but `series` and `cycle`) ignore the date range. `/sprints` lists the sprints that overlap the range; `/workflows` counts runs created inside it. For sprints a project filter means that project's workspace and only its tasks.
 
+### 9i. AI module and panels (Phase 13, built; see ADR-034)
+
+`apps/api/src/ai`: `ai-provider.ts` (interface, `AI_PROVIDER` token, `AiProviderError` with four fixed codes), `anthropic.provider.ts` (the only real provider), `ai-config.ts`, `ai-facts.service.ts` (reads the records the person may see; fixed data surfaces per kind), `ai-prompts.ts` (template, `packFacts`, output cleaning, number check), `ai-risk.ts` (measured indicators, no model), `ai.service.ts` (limits, timeout, audit), `ai.controller.ts`, `ai.module.ts` (a key gives `AnthropicProvider`, no key gives `null`).
+
+Under `/organizations/:orgId/ai`, all `content:read` plus membership; the two POSTs are throttled to 30 per minute per client on top of the per-user limits.
+
+| Call              | Returns                                                                                                                                                                                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /status`     | `configured`, `provider` name, and the limits (never a key)                                                                                                                                                                                                       |
+| `POST /summaries` | body `{kind: project\|sprint\|task, id}` gives `{text, generatedAt, usage}`. 503 not configured or provider busy, 504 timeout, 502 unusable answer, 429 limit, 404 not in this organization                                                                       |
+| `POST /risks`     | body `{projectId}` gives `{level, indicators[], explanation}`. Indicators are always returned (HTTP 201); `explanation` is `{available: true, text}` or `{available: false, reason: not_configured\|timeout\|provider_error\|rate_limited_by_provider\|withheld}` |
+
+Web: `apps/web/src/features/ai` (`AiSummaryPanel`, `AiRisksPanel`) on the project overview (both), the sprint page (summary) and the task sheet (small summary). Requests start only on a click; the answer is rendered as plain text.
+
 ## 10. Environments
 
 Local: apps run on the host (`npm run dev`); Postgres, Redis, MinIO run in Docker Compose. Production: all apps containerised; migrations run as a separate step; health endpoints `/health` on each service.

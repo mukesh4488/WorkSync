@@ -10,6 +10,7 @@ import {
   type TaskPriority,
   type TaskStatus,
 } from '@worksync/shared';
+import { AiSummaryPanel } from '@/features/ai/ai-panels';
 import { Link2, Loader2, Trash2, UserPlus, Tag, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -621,6 +622,8 @@ function TaskBody({
             </div>
           )}
         </section>
+
+        <AiSummaryPanel key={task.id} kind="task" id={task.id} inline />
 
         {!task.parentTaskId && (
           <section aria-label="Subtasks">

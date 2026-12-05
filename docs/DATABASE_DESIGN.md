@@ -153,7 +153,8 @@ _(Phase 10 slice 6: `workflows` also has `archivedAt?` and `archivedById?`. An a
 
 ### AI
 
-**AIRequest** — id, organizationId*, userId*, kind*, model?, inputTokens?, outputTokens?, status*, error?, createdAt. (No prompt content stored by default for privacy.)
+**AIRequest** (table `ai_requests`, Phase 13, ADR-034) — id uuid v7, organizationId* FK (Cascade), userId* FK (Cascade), kind* enum(SUMMARY_PROJECT, SUMMARY_SPRINT, SUMMARY_TASK, RISK_EXPLANATION), targetId? (the project, sprint or task id; no foreign key, so history survives deletion), provider?, model?, status* enum(PENDING, SUCCEEDED, FAILED, TIMED_OUT, REJECTED) default PENDING, inputTokens?, outputTokens?, errorCode?, durationMs?, createdAt, completedAt?. IX(userId, createdAt), IX(organizationId, createdAt). The rate limits are counted from these rows.
+**No content is stored:** there is no column for a prompt, an answer, a title or provider error text. CHECK constraints: token counts and duration are not negative; `errorCode` matches `^[a-z_]{1,40}$` (a fixed code, never free text); provider and model names are short; `(status = 'PENDING') = (completedAt IS NULL)`. Migration `20261207100000_add_ai_requests` (additive: two enums, one table).
 
 ## 5. Tenant isolation notes
 

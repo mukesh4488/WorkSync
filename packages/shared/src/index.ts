@@ -15,3 +15,4 @@ export * from './github';
 export * from './workflows';
 export * from './notifications';
 export * from './analytics';
+export * from './ai';

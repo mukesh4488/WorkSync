@@ -140,6 +140,23 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Decision:** User-typed search text is escaped (`%`, `_`, `\`) before use in a "contains" search. Prisma passes the text to SQL `LIKE` unchanged; without escaping, searching for `%` matched everything (found by an end-to-end test). Queries were already parameterized (no SQL injection); this fixes search correctness.
 
+## ADR-034 — AI: a replaceable provider, measured risks, facts in and plain text out (2026-12-06)
+
+**Decision (in plain English).**
+
+1. **A provider interface, Anthropic as the default.** Business code talks only to `AiProvider` (`name`, `model`, `complete({system, user, maxOutputTokens, signal})`). `AnthropicProvider` is the one real implementation (plain `fetch` to the Messages API, no SDK, no new dependency). Another provider is one new class plus one line in `AiModule`; summaries, risks, limits and audit do not change. Tests use a `FakeAiProvider`; no test needs a real key.
+2. **Unconfigured is a normal state.** Without `ANTHROPIC_API_KEY` the module provides `null` instead of a provider. `GET /ai/status` says `configured: false`; summaries answer 503 "AI is not configured on this server"; risks still answer with their measured indicators and an explanation of `{available: false, reason: 'not_configured'}`. Nothing else in the application is affected. The key lives only in the server environment: it is never sent to the browser, never logged, never stored in the database.
+3. **The model never measures.** Risk indicators (overdue, blocked, nobody owns, stalled, due soon, sprint behind, failed automations) are plain arithmetic on database rows with thresholds in one readable table (`RISK_RULES`). The model may only _explain_ those indicators; an explanation containing a number that is not in the supplied facts is withheld (`reason: 'withheld'`).
+4. **Facts in, text out.** The server builds every prompt from records the requester may read, in a fixed shape: fixed rules in the system message, and the facts as one JSON block inside `<data>…</data>` (`<` and `>` escaped, 14,000 characters at most). Titles, descriptions and comments are untrusted data, never instructions. People are counted, not named (no names, e-mails or user ids). Chat, documents and attachments are never read. The answer is cleaned (control characters removed, blank lines limited, 4,000 characters at most) and **only ever rendered as plain text**; it cannot trigger any action and nothing it says is written to a record.
+5. **Audit without content.** Every call that reaches the provider (or is rejected for the rate limit) is one row in `ai_requests`: who, which organization, kind, target id, provider, model, status, token counts, a short error code and duration. **No prompt, no answer, no title** is stored; CHECK constraints keep `errorCode` to `^[a-z_]{1,40}$` and a pending row unfinished. Provider error text is never read or stored: failures map to four fixed codes (`timeout`, `provider_unavailable`, `provider_rate_limited`, `bad_response`).
+6. **Limits.** Per user 20 requests per 10 minutes and per organization 200 per hour (counted from `ai_requests` inside a transaction under a per-user advisory lock, so parallel clicks cannot slip past); provider calls time out after 30 seconds (an abort signal plus a race, so a provider that ignores the signal still times out); output is capped by tokens and characters. Failed provider calls count; unknown ids (404), invalid input (400) and the unconfigured state do not. All limits are environment settings.
+7. **Permissions.** Every AI endpoint needs `content:read` and organization membership, the same as reading the data itself; an id from another organization is "not found" before anything is counted or sent. Facts are read through the same organization-scoped queries the product screens use.
+8. **Screens.** Project overview: summary panel and risks panel. Sprint page: summary panel. Task sheet: a small summary section. Everything runs **only when a person clicks**; the panels have loading, unavailable, error (with Try again) and success states, and show the answer as plain text with a note that AI can be wrong.
+
+**Not included:** streaming, saved or shared summaries, chat or document summaries, free-form prompts, provider choice in the UI, cost reporting. All are additions on top of this design.
+
+**Slices.** 1 backend (provider, config, prompts, facts, risks, audit table, endpoints, tests) · 2 panels, UI tests and documentation.
+
 ## ADR-033 — Analytics: real queries on the real tables, no copies (2026-12-06)
 
 **Decision (in plain English).**

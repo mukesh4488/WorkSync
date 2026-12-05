@@ -1,3 +1,4 @@
+import { AiSummaryPanel } from '@/features/ai/ai-panels';
 import { Permission, todayIso } from '@worksync/shared';
 import { Pencil, Play, Flag, Trash2 } from 'lucide-react';
 import { useState } from 'react';
@@ -167,7 +168,12 @@ export function SprintPage() {
               onOpen={openTask}
             />
           )}
-          {view === 'overview' && <SprintOverview orgId={org.id} sprint={sprint} />}
+          {view === 'overview' && (
+            <div className="space-y-6">
+              <AiSummaryPanel key={sprint.id} kind="sprint" id={sprint.id} />
+              <SprintOverview orgId={org.id} sprint={sprint} />
+            </div>
+          )}
         </>
       )}
 

@@ -1,3 +1,4 @@
+import { AiRisksPanel, AiSummaryPanel } from '@/features/ai/ai-panels';
 import { TASK_PRIORITIES, TASK_STATUS_ORDER } from '@worksync/shared';
 import { CalendarDays, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -96,6 +97,11 @@ export function OverviewPage() {
           )}
         </CardContent>
       </Card>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <AiSummaryPanel kind="project" id={project.id} />
+        <AiRisksPanel projectId={project.id} />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>

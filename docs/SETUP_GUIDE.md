@@ -201,7 +201,24 @@ To inspect failures in the database: `SELECT id, type, status, attempts, "lastEr
 
 **Revoking access:** disconnecting in WorkSync revokes the token on GitHub. You can also revoke it yourself on GitHub → Settings → Applications → Authorized OAuth Apps; WorkSync then asks you to reconnect on the next call.
 
-## 4. Environment variables (planned)
+## 4. AI setup (optional)
+
+AI summaries and the written explanation of project risks are **off until you add a key**. Everything else in WorkSync works without it, and the risk list itself is measured from your data without any AI.
+
+1. Create an API key in your Anthropic account (console). **Never paste the key into the WorkSync web app, into chat, into a commit or into an issue.**
+2. Add it to the **server** `.env` only:
+   ```
+   ANTHROPIC_API_KEY=your-key-here
+   ```
+   Optional settings (defaults shown): `AI_MODEL` (a model your key may use), `AI_TIMEOUT_MS=30000`, `AI_MAX_OUTPUT_TOKENS=700`, `AI_USER_REQUESTS_PER_10_MIN=20`, `AI_ORG_REQUESTS_PER_HOUR=200`, `ANTHROPIC_API_URL=https://api.anthropic.com`. See `.env.example`.
+3. Restart the API. The browser never receives the key; it only learns whether AI is on.
+4. Check: open a project overview. With a key, the "AI summary" panel shows **Summarize this project**; without one it says AI is not set up. Nothing is sent to the provider until someone clicks.
+
+What is sent: only counts, titles and short text of the records the person asking may already read (project, sprint or task), inside a fixed template, with people counted but not named. Chat messages, documents and attachments are never sent. What WorkSync stores about a request: who asked, when, which kind, the model, token counts and a short error code, **never the question or the answer** (table `ai_requests`).
+
+If it does not work: a 503 "not configured" means the key is missing in the server environment (restart after editing `.env`); "took too long" means the provider did not answer within `AI_TIMEOUT_MS`; "used all your AI requests" is the per-person limit (wait a few minutes or raise `AI_USER_REQUESTS_PER_10_MIN`).
+
+## 4b. Environment variables (planned)
 
 All settings live in `.env` (never committed). `.env.example` documents each variable. A full reference table will be added in Phase 16.
 

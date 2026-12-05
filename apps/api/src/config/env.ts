@@ -52,6 +52,16 @@ export const envSchema = z
     API_PUBLIC_URL: z.url().optional(),
     GITHUB_API_URL: z.url().default('https://api.github.com'),
     GITHUB_OAUTH_URL: z.url().default('https://github.com'),
+
+    // AI (Phase 13, ADR-034). Optional: without ANTHROPIC_API_KEY every AI screen says "not
+    // configured" and the rest of the application is unaffected. The key stays on the server.
+    ANTHROPIC_API_KEY: z.string().min(1).optional(),
+    ANTHROPIC_API_URL: z.url().default('https://api.anthropic.com'),
+    AI_MODEL: z.string().min(1).max(100).default('claude-sonnet-5-5'),
+    AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(30_000),
+    AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(50).max(4000).default(700),
+    AI_USER_REQUESTS_PER_10_MIN: z.coerce.number().int().min(1).max(1000).default(20),
+    AI_ORG_REQUESTS_PER_HOUR: z.coerce.number().int().min(1).max(100_000).default(200),
   })
   .superRefine((env, ctx) => {
     if (env.S3_ENDPOINT && (!env.S3_ACCESS_KEY || !env.S3_SECRET_KEY)) {

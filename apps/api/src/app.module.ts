@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { LoggerModule } from 'nestjs-pino';
 import path from 'node:path';
 import { ChatModule } from './chat/chat.module';
+import { AiModule } from './ai/ai.module';
 import { AuthModule } from './auth/auth.module';
 import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { AuditModule } from './common/audit/audit.service';
@@ -78,6 +79,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     ChatModule,
     SprintsModule,
     AnalyticsModule,
+    AiModule,
     GitHubModule,
     WorkflowsModule,
     NotificationsModule,

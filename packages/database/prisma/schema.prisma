@@ -97,6 +97,7 @@ model User {
   workflowsUpdated            Workflow[]               @relation("WorkflowUpdater")
   notificationsReceived       Notification[]           @relation("NotificationRecipient")
   notificationsCaused         Notification[]           @relation("NotificationActor")
+  aiRequests                  AiRequest[]
   notificationPreferences     NotificationPreference[]
 
   // Team communication (Phase 7)
@@ -162,6 +163,7 @@ model Organization {
   workflows               Workflow[]
   workflowExecutions      WorkflowExecution[]
   notifications           Notification[]
+  aiRequests              AiRequest[]
   notificationPreferences NotificationPreference[]
   workflowLogs            WorkflowExecutionLog[]
 
@@ -1108,4 +1110,47 @@ model NotificationPreference {
 
   @@id([userId, organizationId, type])
   @@map("notification_preferences")
+}
+
+enum AiRequestKind {
+  SUMMARY_PROJECT
+  SUMMARY_SPRINT
+  SUMMARY_TASK
+  RISK_EXPLANATION
+}
+
+enum AiRequestStatus {
+  PENDING // accepted and counted against the rate limit; the provider has not answered yet
+  SUCCEEDED
+  FAILED
+  TIMED_OUT
+  REJECTED // the answer was withheld (it used numbers that are not in the data)
+}
+
+/// An audit row for every AI request: who, what kind, which model, how many tokens, how it ended.
+/// It NEVER stores the prompt, the answer, or a provider error message (those can echo content or
+/// secrets): `errorCode` is one of a few fixed codes. The same rows drive the per-user rate limit.
+model AiRequest {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @db.Uuid
+  userId         String          @db.Uuid
+  kind           AiRequestKind
+  /// The project, sprint or task asked about. No foreign key: the audit row outlives it.
+  targetId       String?         @db.Uuid
+  provider       String?
+  model          String?
+  status         AiRequestStatus @default(PENDING)
+  inputTokens    Int?
+  outputTokens   Int?
+  errorCode      String?
+  durationMs     Int?
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  completedAt    DateTime?       @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([organizationId, createdAt])
+  @@map("ai_requests")
 }

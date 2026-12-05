@@ -1,5 +1,5 @@
 import type { INestApplication, Type } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModuleBuilder } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app-setup';
@@ -9,11 +9,15 @@ export const STRONG_PASSWORD = 'Str0ngPassword!';
 
 export async function createTestApp(
   extraControllers: Type<unknown>[] = [],
+  /** Lets a test replace providers (for example the AI provider) before the app starts. */
+  configure: (builder: TestingModuleBuilder) => TestingModuleBuilder = (b) => b,
 ): Promise<INestApplication> {
-  const moduleRef = await Test.createTestingModule({
-    imports: [AppModule],
-    controllers: extraControllers,
-  }).compile();
+  const moduleRef = await configure(
+    Test.createTestingModule({
+      imports: [AppModule],
+      controllers: extraControllers,
+    }),
+  ).compile();
   const app = moduleRef.createNestApplication();
   configureApp(app); // identical security setup to production
   await app.init();
