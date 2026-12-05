@@ -127,6 +127,14 @@ npx playwright install chromium   # once; skip it if a Chromium is already insta
 npm run test:browser:built        # or: npm run test:browser (builds first)
 ```
 
+**Everything in one command.** `npm run test:all` runs type-check, lint, format check, build, the unit tests of every workspace, the API end-to-end suites and the browser suite, and stops at the first failure. It needs Postgres, Redis and a Chromium (see above). Real MinIO is **not** part of it (see the attachments paragraph).
+
+**Performance guards (no timing).** `apps/api/test/performance.e2e-spec.ts` counts the database statements of 15 list and detail endpoints with 20 and with 400 rows and fails if the count grows with the data or passes a written budget, and checks the page-size caps. It does not measure seconds, so it cannot flake on a slow machine. `e2e/tests/bundle.spec.ts` fails if the built website grows past its written size budget.
+
+**Responsive checks.** `e2e/tests/responsive.spec.ts` opens the main pages at phone, tablet and laptop widths and fails on sideways scrolling, an unreachable menu or a clipped action. Failures name the element that overflows.
+
+Build the website in a shell where `NODE_ENV` is not set to `development` (Vite honours it, and a shell that has `.env` loaded into it makes a 2.2 MB development bundle instead of the 1.8 MB production one); the bundle test says so if that happened. The applications read `.env` themselves, so exporting it into the shell is not needed for `npm run build`.
+
 On a machine with a Chromium already installed, set `PLAYWRIGHT_CHROMIUM_PATH` to its executable. Test people and organizations are created through the API with unique names, so tests are independent and nothing needs cleaning up. Failed tests leave a screenshot in `e2e/.results/` (ignored by git).
 
 ## 3c. Useful commands

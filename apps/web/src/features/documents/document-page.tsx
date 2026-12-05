@@ -110,7 +110,7 @@ function Loaded({ documentId }: { documentId: string }) {
             <span role="status">{saveStatusText(state, editable)}</span>
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <PresenceAvatars
             users={state.peers.map((p) => ({
               id: p.id,
