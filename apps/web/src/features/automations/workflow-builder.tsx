@@ -557,8 +557,9 @@ export function WorkflowBuilder({ workflow }: { workflow?: WorkflowDto }) {
                     error={errors['trigger.repositoryId']}
                   />
                   <p className="text-muted-foreground text-xs">
-                    Pull request events do not start workflows yet. You can prepare this workflow
-                    now, but it will not run until that is switched on.
+                    Starts once for each task linked to the pull request, when the pull request is
+                    merged. A task is linked when its key (for example WS-12) is in the pull
+                    request’s title or branch name.
                   </p>
                 </>
               )}

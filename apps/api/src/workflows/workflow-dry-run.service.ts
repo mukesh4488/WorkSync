@@ -201,7 +201,17 @@ export class WorkflowDryRun {
   ): DryRunResultDto['trigger'] {
     const t = definition.trigger;
     if (t.type === 'github.pull_request.merged') {
-      return { result: 'not_checked', message: 'Pull request events cannot be simulated yet' };
+      // A merge is never simulated. Without a repository filter any merged pull request that is
+      // linked to the task would start it; with one, the repository is not checked here.
+      return t.repositoryId === undefined
+        ? {
+            result: 'match',
+            message: 'Starts when a pull request linked to the task is merged (not simulated)',
+          }
+        : {
+            result: 'not_checked',
+            message: 'The chosen repository is not checked by a dry run (merges are not simulated)',
+          };
     }
     const sample = input.event;
     const noOptions =

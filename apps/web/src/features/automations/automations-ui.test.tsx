@@ -407,10 +407,13 @@ describe('workflow builder', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('Flow');
   });
 
-  it('warns that pull request triggers do not start workflows yet', async () => {
+  it('explains how a pull request is tied to a task for the merged trigger', async () => {
     show();
     await choose('Trigger', 'A pull request is merged');
-    expect(screen.getByText(/do not start workflows yet/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/its key \(for example WS-12\) is in the pull request’s title/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/do not start workflows yet/i)).not.toBeInTheDocument();
   });
 
   it('is read-only for someone who cannot manage workflows', async () => {

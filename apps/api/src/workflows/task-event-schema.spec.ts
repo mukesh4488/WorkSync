@@ -25,11 +25,12 @@ describe('task event payload (v1)', () => {
       'task.created',
       'task.status_changed',
       'task.assigned',
+      'github.pull_request.merged',
     ]);
     for (const t of WORKFLOW_TASK_EVENT_TYPES) expect(WORKFLOW_TRIGGER_TYPES).toContain(t);
   });
 
-  it('accepts the three events', () => {
+  it('accepts the task events', () => {
     expect(ok(created)).toBe(true);
     expect(ok(status)).toBe(true);
     expect(ok(assigned)).toBe(true);

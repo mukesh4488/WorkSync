@@ -1,12 +1,12 @@
 # WorkSync — Implementation Status
 
-_Last updated: 2026-12-03_
+_Last updated: 2026-12-05_
 
 Rule: a feature moves to **Completed** only after it has been tested.
 
 ## Current phase
 
-**Phase 9 — GitHub integration: complete in code and tests (real-GitHub verification needs your OAuth app and a public address; exact steps in `SETUP_GUIDE.md` section 3d). Phase 8 — sprints: complete (capacity and workload deliberately deferred). Phase 7 — team communication: complete. Phase 6 gap closure: complete.** All are committed locally and not pushed. Next: Phase 10 (workflow automation), per the roadmap.
+**Phase 10 — Workflow automation: complete in code and tests (slices 1 to 8, ADR-031). Phase 9 — GitHub integration: complete in code and tests (real-GitHub verification needs your OAuth app and a public address; exact steps in `SETUP_GUIDE.md` section 3d). Phase 8 — sprints: complete (capacity and workload deliberately deferred). Phase 7 — team communication: complete. Phase 6 gap closure: complete.** All are committed locally and not pushed. Next: Phase 11 (notifications), per the roadmap, after your approval.
 
 _Phase numbers follow `PROJECT_ROADMAP.md` (the authority): 7 Team communication · 8 Sprints and resources · 9 GitHub · 10 Workflow automation · 11 Notifications. Earlier notes that called "comments, mentions and notifications" Phase 7, or put chat in Phase 8, were wrong and have been corrected._
 
@@ -145,7 +145,7 @@ Nothing in code. Waiting on you for the manual real-GitHub check (`SETUP_GUIDE.m
 
 The 19 MinIO failures need the object-storage container, which this environment does not run; they are unrelated to Phase 9 and failed identically before it. The queue and event tests need a local Redis (`REDIS_URL`); they use a private key prefix per run.
 
-## Phase 10 progress (in progress, nothing pushed)
+## Phase 10 progress (complete, nothing pushed)
 
 - **Slice 1 (done):** database tables and rules for workflows, runs and logs; versioned shared schemas.
 - **Slice 2 (done):** task events (`task.created`, `task.status_changed`, `task.assigned`) are written to the outbox in the same transaction as the task change, only for real changes, with the actor and workflow chain. A temporary acknowledger accepts them until the engine arrives in slice 3.
@@ -154,8 +154,9 @@ The 19 MinIO failures need the object-storage container, which this environment 
 - **Slice 5 (done):** the five safe task actions (status, priority, assign, add label, add comment) run through the existing task and comment services, with scope and membership checks, workflow markers on history and activity, an author-less comment with a unique automation key, events only for real changes, and refresh hints after commit. No notifications or outbound integrations.
 - **Slice 6 (done):** the workflow API: create, view/list (paginated), update, enable/disable, archive (one-way, history kept), execution list and detail with step logs, side-effect-free dry run, and manual retry of FAILED runs. Reads for all members, changes for Owner/Admin (`workflow:manage`). Migration `add_workflow_archive`. Frontend test for automatic comments with no author. The builder UI is slice 7.
 - **Slice 7 (done):** the Automations screens (`apps/web/src/features/automations`): workflow list with filters and "Load more"; a form-based builder (approved triggers, conditions and the five actions; add, remove and reorder steps; field-level errors from the shared schema and the server; drafts are saved switched off); a dry-run panel that says "would" and "nothing was changed"; paginated run history with a status filter; run details with the saved definition, step-by-step logs and a confirmed Retry for eligible FAILED runs. Owners/Admins see change controls; everyone else gets read-only views. The pull-request-merged trigger can be prepared but does not start workflows until slice 8.
-- Slices 5 to 8 (the five task actions, API, builder UI, final docs and ADR-031) are not started.
+- **Slice 8 (done):** the GitHub "pull request merged" trigger. The Phase 9 handler emits `github.pull_request.merged` (ids and number only) once per linked task at the first merge, inside its own transaction; the engine, outbox, worker and runner do the rest. Duplicate deliveries, unmerged pull requests, other events, other repositories or workspaces, and disabled or archived workflows start nothing. Final verification found and fixed a race (two different events merging the same pull request at once); a per-pull-request advisory lock now serializes them. New e2e file `github-workflow.e2e-spec.ts` (21 tests) with mutation checks.
+- _Limits (by decision):_ no schedules, outgoing webhooks, e-mail/chat actions, delete actions or branching; no notification when a run fails (Phase 11); old runs and outbox rows are not pruned; a workflow's PR trigger fires only for tasks linked by task key in the title or branch name.
 
 ## Next development task
 
-**Phase 10 — Workflow automation** per the roadmap. It reuses the Phase 9 outbox, dispatcher, worker and handler registry (register a handler per event type, write outbox rows with `OutboxService.add`). Capacity and workload (from Phase 8) can be scheduled any time; the design is in `DATABASE_DESIGN.md`.
+**Phase 11 — Notifications** per the roadmap (center, unread count, preferences, real-time delivery). It can reuse the outbox, worker and handler registry, and the mentions already stored by chat and comments. Waiting for your approval.

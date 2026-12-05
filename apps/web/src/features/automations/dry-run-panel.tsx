@@ -232,7 +232,8 @@ export function DryRunPanel({
         )}
         {form.trigger.type === 'github.pull_request.merged' && (
           <p className="text-muted-foreground text-xs">
-            {TRIGGER_LABELS[form.trigger.type]} events cannot be simulated yet.
+            {TRIGGER_LABELS[form.trigger.type]} events are not simulated. The dry run still checks
+            the task, the conditions and the steps.
           </p>
         )}
         <Button type="button" variant="outline" onClick={run} disabled={dryRun.isPending}>

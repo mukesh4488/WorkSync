@@ -6,6 +6,7 @@ import { ActivityService } from '../projects/activity.service';
 import { OutboxHandlerRegistry, type OutboxMessage } from '../queue/outbox-handlers';
 import { QueueConfig } from '../queue/queue.config';
 import { OrgChangeRelay } from '../realtime/org-change-relay';
+import { TaskEventsService } from '../tasks/task-events.service';
 import { TasksService } from '../tasks/tasks.service';
 import { GITHUB_EVENT_RECEIVED, type StoredPullRequestEvent } from './github-webhook.service';
 
@@ -19,7 +20,7 @@ interface Touched {
 
 /**
  * Turns a stored pull request event into task links and, only if the project allows it, a
- * completed task (ADR-030). Runs in the background worker, "at least once", so every step is
+ * completed task (ADR-030), and starts "pull request merged" workflows (ADR-031). Runs in the background worker, "at least once", so every step is
  * safe to repeat:
  *   - the event row is locked and only a RECEIVED event is processed (then marked PROCESSED);
  *   - a link that is already MERGED never goes back, so a merge is acted on one time only;
@@ -34,6 +35,7 @@ export class GitHubEventHandler implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly registry: OutboxHandlerRegistry,
     private readonly tasks: TasksService,
+    private readonly taskEvents: TaskEventsService,
     private readonly activity: ActivityService,
     private readonly relay: OrgChangeRelay,
     private readonly queue: QueueConfig,
@@ -127,9 +129,14 @@ export class GitHubEventHandler implements OnModuleInit {
             number: true,
             title: true,
             projectId: true,
-            project: { select: { key: true, githubMergeCompletes: true } },
+            project: { select: { key: true, githubMergeCompletes: true, workspaceId: true } },
           },
         });
+
+        // Two different deliveries for the same pull request must not decide "first merge" at the
+        // same time. This lock (held until the transaction ends) makes the second one wait, then
+        // read the committed MERGED state and skip.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${repo.id}:${pr.number}`}))`;
 
         const state = pr.pullRequest.merged
           ? 'MERGED'
@@ -211,6 +218,15 @@ export class GitHubEventHandler implements OnModuleInit {
                 task.id,
               );
             }
+            // Workflows with the "pull request merged" trigger start from here, in the SAME
+            // transaction (ids and the pull request number only). Because it sits behind
+            // `firstMerge`, repeated or late deliveries can never start them a second time.
+            await this.taskEvents.pullRequestMerged(
+              tx,
+              organizationId,
+              { id: task.id, projectId: task.projectId, workspaceId: task.project.workspaceId },
+              { repositoryId: repo.id, number: pr.number },
+            );
           }
           touched.push({ taskId: task.id, projectId: task.projectId });
         }

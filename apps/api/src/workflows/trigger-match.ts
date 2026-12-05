@@ -20,7 +20,12 @@ export function triggerFitsEvent(trigger: WorkflowTrigger, event: TaskEventPaylo
         event.event === 'task.assigned' &&
         (trigger.userId === undefined || trigger.userId === event.userId)
       );
+    case 'github.pull_request.merged':
+      return (
+        event.event === 'github.pull_request.merged' &&
+        (trigger.repositoryId === undefined || trigger.repositoryId === event.repositoryId)
+      );
     default:
-      return false; // github.pull_request.merged has its own event source (slice 8)
+      return false;
   }
 }

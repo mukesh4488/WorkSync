@@ -115,6 +115,18 @@ Other organizations get 404 on every route. Bodies are validated with the shared
 
 **The Automations screens (Phase 10, slice 7):** the frontend only collects choices and shows results; every rule lives in the shared Zod schemas and the server. The builder validates with `createWorkflowSchema` (so messages match the server) and shows server `details` (`path` + `message`) under the matching step. Change buttons are shown only with `workflow:manage` (a convenience: the server checks again), and an archived workflow is always read-only. Dry-run output is worded as "would" and never as a result. Run details show the definition saved with the run and one state per step (succeeded, failed, skipped, pending, not run); Retry appears only when the run is FAILED, the server says `retryable`, and the person can manage workflows, and it asks first. Nothing sensitive is shown: runs expose ids and short facts only.
 
+**The pull-request-merged trigger (Phase 10, slice 8).**
+
+```
+GitHub webhook ─► signature, repository, duplicate delivery checks (Phase 9, unchanged)
+   ─► github_events + outbox "github.event.received" ─► worker ─► GitHubEventHandler (one transaction)
+        lock event ─► lock per pull request (advisory) ─► link tasks (title + branch, repository's workspace only)
+        ─► firstMerge? ─► history/completion (Phase 9) ─► outbox "github.pull_request.merged" per task
+   ─► WorkflowEngine (same path as task events) ─► execution ─► WorkflowRunner ─► actions
+```
+
+The event holds ids only (`repositoryId`, `pullRequestNumber`, task, project, workspace) with the actor "system / github". No title, description, branch, address or secret reaches the outbox, the execution context or any log. The dedupe key is `repository + number + task`, so a re-sent message is stored once. Unmerged, reopened and edited events and other event types never reach this point. A workflow runs only if it is enabled, not archived, in the same organization and workspace (and project, if scoped), and optionally for one attached repository. An action failure uses the normal retry rules and, if it ends, a manual retry.
+
 ## 7. GitHub integration flow (built in Phase 9, see ADR-030)
 
 ```
@@ -131,6 +143,7 @@ Worker (separate process, same code base)
    worker ── handler registry ──► GitHubEventHandler (one transaction):
         lock event → read task keys from title + branch → link tasks of the repository's workspace
         → first "merged" event + project opt-in → TasksService.completeAsSystem
+        → first "merged" event → workflow event (github.pull_request.merged), same transaction
    after commit ── Redis note ──► API ── Socket.IO "something changed" ──► browsers
 ```
 

@@ -118,4 +118,34 @@ export class TaskEventsService {
       );
     }
   }
+
+  /**
+   * A pull request linked to this task was merged (the first time only; the caller decides).
+   * Ids and the pull request NUMBER only: never its title, text, branch name or address.
+   * It starts a chain at depth 0, like any outside event. One per task and pull request.
+   */
+  pullRequestMerged(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    task: TaskEventSubject,
+    pullRequest: { repositoryId: string; number: number },
+  ) {
+    return this.write(
+      tx,
+      'github.pull_request.merged',
+      {
+        version: 1,
+        organizationId,
+        workspaceId: task.workspaceId,
+        projectId: task.projectId,
+        taskId: task.id,
+        actor: { kind: 'system', source: 'github' },
+        chain: { depth: 0, ancestorWorkflowIds: [] },
+        event: 'github.pull_request.merged',
+        repositoryId: pullRequest.repositoryId,
+        pullRequestNumber: pullRequest.number,
+      },
+      `github.pull_request.merged:${pullRequest.repositoryId}:${pullRequest.number}:${task.id}`,
+    );
+  }
 }

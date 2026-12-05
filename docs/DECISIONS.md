@@ -140,6 +140,28 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Decision:** User-typed search text is escaped (`%`, `_`, `\`) before use in a "contains" search. Prisma passes the text to SQL `LIKE` unchanged; without escaping, searching for `%` matched everything (found by an end-to-end test). Queries were already parameterized (no SQL injection); this fixes search correctness.
 
+## ADR-031 — Workflow automation: events, matching, safe actions, history (2026-12-05)
+
+**Decision (in plain English).**
+
+1. **Workflows are saved definitions** (trigger, conditions, ordered actions) that belong to one workspace, optionally narrowed to one project. They are versioned (the number goes up only when the definition really changes), start switched off, and are **archived, never deleted** (one-way, enforced by a database trigger). Only Owner and Admin (`workflow:manage`) change them; every member can read them.
+2. **Events go through the Phase 9 outbox.** A service writes the event in the same transaction as the change that caused it, and only for a real change. The events are `task.created`, `task.status_changed`, `task.assigned` and `github.pull_request.merged`. The payload is ids and small facts only (no titles, text, comments, branch names, addresses or tokens). It is checked with one strict shared schema.
+3. **One execution per workflow and event.** The engine matches enabled, non-archived workflows by organization, workspace, project and trigger, then creates an execution. The database guarantees `UNIQUE(workflowId, eventId)`, so a redelivered message cannot make a second run.
+4. **Chains are bounded.** An event caused by a workflow carries a depth and the list of workflows already in the chain. Depth 3 is the limit and a workflow never runs twice in one chain, so loops stop.
+5. **One run is one transaction.** It locks the execution row, runs each step inside a savepoint, writes one log line per attempt, and rolls everything back together if the worker dies. Temporary errors are retried with backoff and resume at the failed step. Permanent errors and exhausted retries keep the run as `FAILED`, where a manager can retry it by hand.
+6. **Only five safe actions**: set status, set priority, assign, add label, add comment. Each one calls the same service a person's edit uses, so permissions, history and sprint maths are not duplicated. Changes made by a workflow have no person as the actor (they say "workflow"), and a workflow comment has no author and a unique key so it is never posted twice.
+7. **Dry run changes nothing.** It validates, checks scope, trigger and conditions against the task as it is, and describes each action. It writes no row, no event and no log.
+8. **The pull-request-merged trigger** is fed by the Phase 9 handler, inside its own transaction, at the single point where the merge is first recorded (`firstMerge`: a closed and merged event, and the link was not already MERGED). It emits one event per task linked to that pull request. Redelivered webhooks, repeated events and late events cannot start a workflow twice. The event holds only the repository id and the pull request number.
+9. **Two events for the same pull request are serialized** with a transaction-scoped advisory lock taken before the link state is read, so only one of them can decide "first merge".
+
+**Why.** The platform reuses what Phase 9 proved (outbox, queue, worker, idempotent handlers) instead of adding a second pipeline. Every step either happens once or can safely be repeated, and nothing a person could not do by hand is available to a workflow.
+
+**Not in this phase.** Schedules, webhooks out, e-mail or chat actions, delete actions, branching or loops inside a workflow, editing a past run, notifications about failures (Phase 11), pruning old runs.
+
+**Trade-offs.** A run keeps its saved definition, so editing a workflow never rewrites history, and retry uses the old definition. A failed run is not retried forever; it waits for a person. Tasks linked only through the title or branch name (not the description) are the ones that trigger.
+
+**Found during final verification.** Two different deliveries that merge the same pull request at the same time both believed they were first, and the second failed on the unique event key. Fixed with the advisory lock in point 9, and covered by the existing race test.
+
 ## ADR-030 — GitHub integration, outbox and worker (2026-12-03)
 
 **Decision (in plain English).**

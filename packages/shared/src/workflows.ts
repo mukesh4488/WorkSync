@@ -379,6 +379,7 @@ export const WORKFLOW_TASK_EVENT_TYPES = [
   'task.created',
   'task.status_changed',
   'task.assigned',
+  'github.pull_request.merged',
 ] as const;
 export type WorkflowTaskEventType = (typeof WORKFLOW_TASK_EVENT_TYPES)[number];
 
@@ -432,6 +433,14 @@ export const taskEventPayloadSchemaV1 = z.discriminatedUnion('event', [
     event: z.literal('task.assigned'),
     /** The person who was just assigned (one event per person). */
     userId: z.uuid(),
+  }),
+  z.strictObject({
+    ...taskEventBase,
+    event: z.literal('github.pull_request.merged'),
+    /** The attached repository (a WorkSync id, not GitHub's). */
+    repositoryId: z.uuid(),
+    /** The pull request's number in that repository. No title, text, branch or address. */
+    pullRequestNumber: z.number().int().positive(),
   }),
 ]);
 export type TaskEventPayload = z.infer<typeof taskEventPayloadSchemaV1>;
