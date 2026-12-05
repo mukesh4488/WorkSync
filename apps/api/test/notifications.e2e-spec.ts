@@ -56,16 +56,17 @@ describe('Notifications foundation (e2e)', () => {
       organizationId: string;
     }> = {},
   ) =>
-    prisma.$transaction((tx) =>
-      service.notify(tx, {
-        organizationId: w.org.id,
-        recipientId: w.member.id,
-        actorId: w.admin.id,
-        type: 'TASK_ASSIGNED',
-        ref: ref(),
-        dedupeKey: randomUUID(),
-        ...over,
-      }),
+    prisma.$transaction(
+      async (tx) =>
+        (await service.notify(tx, {
+          organizationId: w.org.id,
+          recipientId: w.member.id,
+          actorId: w.admin.id,
+          type: 'TASK_ASSIGNED',
+          ref: ref(),
+          dedupeKey: randomUUID(),
+          ...over,
+        })) !== null,
     );
   const open = (userId: string, r: unknown) => allowed.add(`${userId}:${JSON.stringify(r)}`);
 

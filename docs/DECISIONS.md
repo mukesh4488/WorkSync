@@ -152,6 +152,8 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 6. **In-app only.** The project has no e-mail provider, so none is added.
 7. **Supported kinds** (only those with data today): task assigned (event exists), workflow run failed (notify the workflow's creator), chat mention (the mention rows exist, but no event is written yet; Slice 4 adds one). **Task-comment and document-comment mentions are not supported:** there is no mention data, and none is invented here. They need a decision on a new data model first.
 
+**Real-time (slice 2).** The hint reuses the Phase 9 relay and the per-user room; there is no second channel system. It is sent only after the commit, holds two ids, goes to one person, is best effort (a failure is logged, never raised), and a duplicate delivery sends nothing. The client must treat it as "re-read over REST", never as data.
+
 **Slices.** 1 foundation (tables, service, API, tests) · 2 real-time delivery · 3 task-assigned and workflow-failed triggers · 4 chat mentions · 5 web screens.
 
 **Trade-offs.** The unread count looks at the newest 100 unread rows so every count can be access-checked; the screen shows "99+" beyond that.

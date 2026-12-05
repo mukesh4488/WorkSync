@@ -4,10 +4,12 @@ import {
   RT_CHAT_ONLINE,
   RT_CHAT_EVICTED,
   RT_EVICTED,
+  RT_NOTIFICATION,
   RT_ORG_CHANGED,
   RT_PRESENCE,
   type ChatEvictedEvent,
   type ChatOnlineEvent,
+  type NotificationCreatedEvent,
   type OrgChangedEvent,
   type PresenceEvent,
 } from '@worksync/shared';
@@ -44,6 +46,11 @@ export class RealtimeService {
   /** Tells everyone currently watching this organization that something changed. */
   publishOrgChange(event: OrgChangedEvent): void {
     this.server?.to(orgRoom(event.organizationId)).emit(RT_ORG_CHANGED, event);
+  }
+
+  /** Tells ONE person (every tab they have open) that a notification was created for them. */
+  publishNotification(recipientId: string, event: NotificationCreatedEvent): void {
+    this.server?.to(userRoom(recipientId)).emit(RT_NOTIFICATION, event);
   }
 
   /** Tells the organization who is online now (ids only). */

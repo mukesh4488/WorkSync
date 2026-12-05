@@ -151,6 +151,8 @@ Everything that touches GitHub goes through one class (`GitHubClient`): fixed ti
 
 **Background processing is generic.** `apps/api/src/queue/` holds the outbox, dispatcher, worker and handler registry; GitHub is the first user. Phase 10 (workflow automation) registers its own handlers with `OutboxHandlerRegistry` and writes its own outbox rows with `OutboxService.add(tx, …)`. Delivery is at least once, so handlers must be safe to run twice. The worker is started with `npm run dev:worker` (development) or `npm run start:worker -w @worksync/api` (built); it needs `REDIS_URL`.
 
+**Notification hints (Phase 11, slice 2).** `notify` (inside the change's transaction) → commit → `announce` → `OrgChangeRelay.publishNotification` → (API process: Socket.IO directly; worker process: Redis channel `<prefix>:realtime:notification`, forwarded by the API) → room `user:<recipientId>` → event `notification:created` `{organizationId, notificationId}`. Malformed or over-stuffed notes on the channel are dropped, and the recipient id is used only to pick the room.
+
 ## 8. API conventions
 
 - Base path `/api/v1`. JSON. Plural nouns: `/organizations/:orgId/projects`.

@@ -15,7 +15,15 @@ import {
 } from '@worksync/shared';
 import type { OrgContext } from '../common/authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
+import { OrgChangeRelay } from '../realtime/org-change-relay';
 import { NotificationAccess } from './notification-access';
+
+/** What `notify` created, so the caller can announce it AFTER its transaction commits. */
+export interface CreatedNotification {
+  id: string;
+  organizationId: string;
+  recipientId: string;
+}
 
 export interface NewNotification {
   organizationId: string;
@@ -33,15 +41,20 @@ export class NotificationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: NotificationAccess,
+    private readonly relay: OrgChangeRelay,
   ) {}
 
   /**
    * Creates one notification, inside the caller's transaction. Safe to call twice with the same
-   * `dedupeKey`. Returns false (and writes nothing) when the person turned this kind off, is not
-   * a member of the organization, or caused the event themselves.
+   * `dedupeKey`. Returns null (and writes nothing) when the person turned this kind off, is not
+   * a member of the organization, caused the event themselves, or already has this notification.
+   * After the transaction COMMITS, pass what was created to `announce`.
    */
-  async notify(tx: Prisma.TransactionClient, input: NewNotification): Promise<boolean> {
-    if (input.actorId && input.actorId === input.recipientId) return false;
+  async notify(
+    tx: Prisma.TransactionClient,
+    input: NewNotification,
+  ): Promise<CreatedNotification | null> {
+    if (input.actorId && input.actorId === input.recipientId) return null;
     const ref = notificationRefSchemas[input.type].parse(input.ref);
     const member = await tx.organizationMember.findUnique({
       where: {
@@ -52,7 +65,7 @@ export class NotificationsService {
       },
       select: { id: true },
     });
-    if (!member) return false;
+    if (!member) return null;
     const pref = await tx.notificationPreference.findUnique({
       where: {
         userId_organizationId_type: {
@@ -63,8 +76,9 @@ export class NotificationsService {
       },
       select: { inApp: true },
     });
-    if (pref && !pref.inApp) return false;
-    const { count } = await tx.notification.createMany({
+    if (pref && !pref.inApp) return null;
+    const [created] = await tx.notification.createManyAndReturn({
+      select: { id: true },
       data: {
         organizationId: input.organizationId,
         recipientId: input.recipientId,
@@ -75,7 +89,27 @@ export class NotificationsService {
       },
       skipDuplicates: true,
     });
-    return count === 1;
+    return created
+      ? { id: created.id, organizationId: input.organizationId, recipientId: input.recipientId }
+      : null;
+  }
+
+  /**
+   * Tells each recipient's open tabs that something new is waiting (ids only). Call it only
+   * after the transaction that saved the notifications has committed. It never throws: if the
+   * live channel is down the notification is still saved and appears on the next read.
+   */
+  async announce(created: readonly (CreatedNotification | null)[]): Promise<void> {
+    await Promise.all(
+      created.map((n) =>
+        n
+          ? this.relay.publishNotification(n.recipientId, {
+              organizationId: n.organizationId,
+              notificationId: n.id,
+            })
+          : undefined,
+      ),
+    );
   }
 
   /** Newest first. Access is checked again for every item, every time. */

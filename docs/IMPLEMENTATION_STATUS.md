@@ -160,7 +160,8 @@ The 19 MinIO failures need the object-storage container, which this environment 
 ## Phase 11 progress (in progress, nothing pushed)
 
 - **Slice 1 (done):** tables `notifications` and `notification_preferences` (additive migration with an ids-only check and a member-only trigger); shared schemas; `NotificationsService.notify` (idempotent, skips self, non-members and switched-off kinds); access-rule registry that fails closed; API under `/organizations/:orgId/notifications` (list with paging, unread count capped at 99, mark one or all read, preferences). No trigger produces notifications yet. See ADR-032.
-- Slices 2 to 5 (real-time, triggers, chat mentions, screens) are not started. Task and document comment mentions are not supported (no data).
+- **Slice 2 (done):** live "a notification is waiting" hints. `NotificationsService.notify` now returns what it created, and the caller passes it to `announce` AFTER its transaction commits. `announce` goes through the existing `OrgChangeRelay` (directly in the API; through Redis from the worker) to the existing `user:<id>` room: only that person's tabs get it. The event `notification:created` holds two ids (`organizationId`, `notificationId`), no text or type. It never throws, so a Redis problem cannot undo a saved notification. A duplicate delivery creates nothing and so announces nothing. REST stays the source of truth: the client re-reads the list and count. The relay's publisher now waits until it is connected (before this, the first note a fresh worker sent could be lost). No polling.
+- Slices 3 to 5 (triggers, chat mentions, screens) are not started. Task and document comment mentions are not supported (no data).
 
 ## Next development task
 

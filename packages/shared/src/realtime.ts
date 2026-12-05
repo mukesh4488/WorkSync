@@ -14,6 +14,8 @@ export const REALTIME_PATH = '/api/v1/socket.io';
 export const RT_ORG_CHANGED = 'org:changed';
 export const RT_PRESENCE = 'presence:update';
 export const RT_EVICTED = 'org:evicted';
+/** Sent only to the one person a new notification is for. A hint: the client re-reads over REST. */
+export const RT_NOTIFICATION = 'notification:created';
 
 /** Browser -> server (each answers with an acknowledgement) */
 export const RT_JOIN_ORG = 'org:join';
@@ -27,6 +29,12 @@ export interface OrgChangedEvent {
   taskId: string | null;
   /** Who made the change (so the UI can say "Priya updated this"). Null for automatic changes. */
   actorId: string | null;
+}
+
+/** Ids only. No text, title or type: the client fetches the list and count through REST. */
+export interface NotificationCreatedEvent {
+  organizationId: string;
+  notificationId: string;
 }
 
 export interface PresenceUser {
