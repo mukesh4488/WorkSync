@@ -3,10 +3,13 @@ import {
   RT_JOIN_ORG,
   RT_ORG_CHANGED,
   RT_EVICTED,
+  RT_NOTIFICATION,
+  type NotificationCreatedEvent,
   type OrgChangedEvent,
   type RealtimeAck,
 } from '@worksync/shared';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { nk } from '@/features/notifications/use-notifications';
 import { orgKeys } from '@/features/organizations/use-organizations';
 import { refreshOrg } from '@/features/projects/use-projects';
 import { refreshSession } from '@/lib/api';
@@ -68,6 +71,12 @@ export function RealtimeProvider({ orgId, children }: { orgId: string; children:
     const onChanged = (event: OrgChangedEvent) => {
       if (event.organizationId === orgId) scheduleRefresh();
     };
+    // A new notification is waiting for this person. It is only a hint: ask the server again.
+    const onNotification = (event: NotificationCreatedEvent) => {
+      if (event.organizationId === orgId) {
+        void queryClient.invalidateQueries({ queryKey: nk.all(orgId) });
+      }
+    };
     const onEvicted = () => {
       // We are no longer a member (removed, or the organization was deleted): re-check the list.
       void queryClient.invalidateQueries({ queryKey: orgKeys.all });
@@ -77,6 +86,7 @@ export function RealtimeProvider({ orgId, children }: { orgId: string; children:
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onConnectError);
     socket.on(RT_ORG_CHANGED, onChanged);
+    socket.on(RT_NOTIFICATION, onNotification);
     socket.on(RT_EVICTED, onEvicted);
     socket.connect();
 
@@ -86,6 +96,7 @@ export function RealtimeProvider({ orgId, children }: { orgId: string; children:
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
       socket.off(RT_ORG_CHANGED, onChanged);
+      socket.off(RT_NOTIFICATION, onNotification);
       socket.off(RT_EVICTED, onEvicted);
       socket.disconnect();
     };

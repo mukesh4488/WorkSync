@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
-import { RT_EVICTED, RT_JOIN_ORG, RT_ORG_CHANGED } from '@worksync/shared';
+import { RT_EVICTED, RT_JOIN_ORG, RT_NOTIFICATION, RT_ORG_CHANGED } from '@worksync/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orgKeys } from '@/features/organizations/use-organizations';
 import { makeFakeSocket } from './fake-socket';
@@ -74,6 +74,26 @@ describe('RealtimeProvider', () => {
     expect(orgRefreshes(invalidate)).toBe(0); // waits a moment first
     act(() => void vi.advanceTimersByTime(300));
     expect(orgRefreshes(invalidate)).toBe(1);
+  });
+
+  it('re-reads notifications at once when a notification hint arrives for this organization', () => {
+    const { s, invalidate } = setup();
+    act(() => s.receive('connect'));
+    act(() => s.receive(RT_NOTIFICATION, { organizationId: 'org-1', notificationId: 'n1' }));
+    const keys = invalidate.mock.calls.map((c) =>
+      JSON.stringify((c[0] as { queryKey: unknown }).queryKey),
+    );
+    expect(keys).toContain('["orgs","org-1","notifications"]');
+  });
+
+  it('ignores notification hints for other organizations, and stops listening on unmount', () => {
+    const { s, invalidate, unmount } = setup();
+    act(() => s.receive('connect'));
+    act(() => s.receive(RT_NOTIFICATION, { organizationId: 'org-2', notificationId: 'n1' }));
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(s.listenerCount(RT_NOTIFICATION)).toBe(1);
+    unmount();
+    expect(s.listenerCount(RT_NOTIFICATION)).toBe(0);
   });
 
   it('ignores announcements about other organizations', () => {

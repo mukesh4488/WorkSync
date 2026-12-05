@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useLogout, useUser } from '@/features/auth/use-auth';
+import { NotificationBell } from '@/features/notifications/notification-bell';
 import { useOptionalOrg } from '@/features/organizations/org-context';
 import { GlobalSearch } from './global-search';
 import { SidebarContent } from './sidebar';
@@ -88,9 +89,16 @@ export function Topbar() {
       <GlobalSearch />
 
       <div className="ml-auto flex items-center gap-1">
-        <UnavailableButton label="Notifications" reason="Notifications arrive in phase 11">
-          <Bell />
-        </UnavailableButton>
+        {orgCtx ? (
+          <NotificationBell key={orgCtx.org.id} orgId={orgCtx.org.id} basePath={orgCtx.basePath} />
+        ) : (
+          <UnavailableButton
+            label="Notifications"
+            reason="Open an organization to see notifications"
+          >
+            <Bell />
+          </UnavailableButton>
+        )}
         <UnavailableButton label="Help" reason="Help centre is planned for later">
           <CircleHelp />
         </UnavailableButton>

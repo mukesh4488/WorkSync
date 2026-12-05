@@ -157,6 +157,8 @@ Everything that touches GitHub goes through one class (`GitHubClient`): fixed ti
 
 **Chat mention notifications (Phase 11, slice 4).** `MessagesService.send/edit` → outbox `notification.chat_mention` (ids only, in the message's transaction) → `NotificationEventHandler.chatMention` (checks mention, message, channel and organization membership still hold; key `chat_mention:<message>:<person>`) → `announce` after commit. Read access = organization member + message alive + still mentioned + `canSee` (channel rules).
 
+**Notification screens (Phase 11, slice 5).** `NotificationBell` (header) and `NotificationsPage` use the same `NotificationList`; React Query keys sit under `['orgs', orgId, 'notifications', ...]`, so the realtime provider's `notification:created` handler, the reconnect catch-up and organization switching all refresh them through the normal REST calls. Preferences live at `/o/<org>/settings/notifications`.
+
 ## 8. API conventions
 
 - Base path `/api/v1`. JSON. Plural nouns: `/organizations/:orgId/projects`.

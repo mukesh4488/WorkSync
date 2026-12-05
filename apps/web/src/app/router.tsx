@@ -1,3 +1,5 @@
+import { NotificationPreferencesPage } from '@/features/notifications/notification-preferences-page';
+import { NotificationsPage } from '@/features/notifications/notifications-page';
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { ComingSoon } from '@/components/layout/coming-soon';
@@ -116,6 +118,7 @@ export const router = createBrowserRouter([
                   { path: 'settings', element: <ProjectSettingsPage /> },
                 ],
               },
+              { path: 'notifications', element: <NotificationsPage /> },
               { path: 'automations', element: <AutomationsPage /> },
               { path: 'automations/new', element: <NewWorkflowPage /> },
               { path: 'automations/:workflowId', element: <EditWorkflowPage /> },
@@ -134,6 +137,7 @@ export const router = createBrowserRouter([
                   { path: 'workspace', element: <WorkspaceSettingsPage /> },
                   { path: 'members', element: <MembersPage /> },
                   { path: 'integrations', element: <IntegrationsPage /> },
+                  { path: 'notifications', element: <NotificationPreferencesPage /> },
                 ],
               },
             ],

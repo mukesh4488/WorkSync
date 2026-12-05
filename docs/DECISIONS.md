@@ -158,6 +158,8 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Chat mentions (slice 4).** Chat already stores mentions (channel members only). The message transaction adds one outbox message per newly mentioned person; the worker re-checks that the mention still exists before notifying, and reading re-checks it again, so an edit that removes a mention hides the notification. Message text never leaves the chat tables.
 
+**Screens (slice 5).** The client treats REST as the only truth. A live hint, a reconnect, a page load and an organization switch all do the same thing: re-read. The bell shows the server's count (`99+` when capped). Links are built from ids and the destination page checks access again. No polling.
+
 **Slices.** 1 foundation (tables, service, API, tests) · 2 real-time delivery · 3 task-assigned and workflow-failed triggers · 4 chat mentions · 5 web screens.
 
 **Trade-offs.** The unread count looks at the newest 100 unread rows so every count can be access-checked; the screen shows "99+" beyond that.

@@ -86,14 +86,5 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Settings', to: '/settings/profile', icon: Settings, status: 'ready' },
 ];
 
-/** Pages reachable by URL that are not in the sidebar. */
-export const EXTRA_PLANNED_ROUTES: (Omit<NavItem, 'icon' | 'label'> & { label: string })[] = [
-  {
-    label: 'Notifications',
-    to: '/notifications',
-    status: 'planned',
-    phase: 11,
-    summary: 'Your notification centre and activity feed.',
-    planned: ['Unread counts and mark as read', 'Notification preferences', 'Real-time delivery'],
-  },
-];
+/** Pages reachable by URL that are not in the sidebar and are not built yet (none right now). */
+export const EXTRA_PLANNED_ROUTES: (Omit<NavItem, 'icon' | 'label'> & { label: string })[] = [];

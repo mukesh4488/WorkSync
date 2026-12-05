@@ -47,6 +47,9 @@ export function SettingsLayout() {
               <NavLink to={`${base}/integrations`} className={linkClass}>
                 Integrations
               </NavLink>
+              <NavLink to={`${base}/notifications`} className={linkClass}>
+                Notifications
+              </NavLink>
             </>
           )}
         </nav>
