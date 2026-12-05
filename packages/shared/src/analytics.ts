@@ -85,3 +85,94 @@ export interface TaskAnalyticsDto {
   /** Tasks completed inside the range, and the average days from creation to completion. */
   cycle: { completedInRange: number; averageDays: number | null };
 }
+
+// ----------------------------------------------------------------------------- Sprints
+
+/** One sprint in the analytics, with numbers that mean the same for every status. */
+export interface SprintAnalyticsRow {
+  id: string;
+  name: string;
+  workspaceId: string;
+  status: 'PLANNED' | 'ACTIVE' | 'COMPLETED';
+  startDate: string;
+  endDate: string;
+  completedAt: string | null;
+  /** Tasks that count (cancelled ones do not), and how many of them are completed. */
+  tasks: { planned: number; completed: number };
+  /** The same in story points (tasks without an estimate count as 0 points). */
+  points: { planned: number; completed: number };
+  /** Completed out of planned tasks, in percent. Null when nothing is planned. */
+  completionRate: number | null;
+  /** Only for completed sprints (null before): what happened to unfinished work. */
+  carriedOver: number | null;
+  dropped: number | null;
+  /** Only for completed sprints, and only without a project filter: scope changes while it ran. */
+  scopeChange: { added: number; removed: number } | null;
+}
+
+export interface SprintAnalyticsDto {
+  scope: AnalyticsScopeDto;
+  /** Sprints that overlap the date range (they start on or before its end, end on or after its start). */
+  counts: { total: number; planned: number; active: number; completed: number };
+  /**
+   * Over the COMPLETED sprints in the list only (planned and active ones are unfinished, so they
+   * would only drag the averages down). Velocity = story points completed per sprint.
+   */
+  completed: {
+    tasksPlanned: number;
+    tasksCompleted: number;
+    completionRate: number | null;
+    pointsPlanned: number;
+    pointsCompleted: number;
+    averageVelocityPoints: number | null;
+    averageVelocityTasks: number | null;
+    carriedOver: number;
+    dropped: number;
+  };
+  /** Oldest first, at most 200. */
+  sprints: SprintAnalyticsRow[];
+  truncated: boolean;
+}
+
+// --------------------------------------------------------------------------- Workflows
+
+export type WorkflowRunStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'SKIPPED';
+
+export interface WorkflowAnalyticsRow {
+  workflowId: string;
+  name: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  /** Succeeded out of succeeded + failed, in percent. Null when none of them finished. */
+  successRate: number | null;
+}
+
+export interface WorkflowSeriesPoint {
+  date: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface WorkflowAnalyticsDto {
+  scope: AnalyticsScopeDto;
+  summary: {
+    /** Runs started (created) inside the range. */
+    total: number;
+    byStatus: Record<WorkflowRunStatus, number>;
+    /** Ran to an end that is a success or a failure (skipped runs and unfinished runs are not). */
+    finished: number;
+    successRate: number | null;
+    failureRate: number | null;
+    /** From the first attempt to the end, over succeeded and failed runs that have both times. */
+    duration: { averageMs: number | null; measured: number };
+  };
+  /** Busiest first, at most 20. */
+  workflows: WorkflowAnalyticsRow[];
+  truncated: boolean;
+  /** One point for every day of the range, including days with nothing. */
+  series: WorkflowSeriesPoint[];
+}

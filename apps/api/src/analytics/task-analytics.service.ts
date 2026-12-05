@@ -29,6 +29,8 @@ export interface Scope {
   organizationId: string;
   workspaceId: string | null;
   projectId: string | null;
+  /** The workspace the chosen project belongs to (for analyses that are organized by workspace). */
+  projectWorkspaceId: string | null;
 }
 
 /** Checks the filters belong to this organization (another tenant's id is "not found"). */
@@ -44,6 +46,7 @@ export async function resolveScope(
     });
     if (!ws) throw new NotFoundException('Workspace not found');
   }
+  let projectWorkspaceId: string | null = null;
   if (q.projectId) {
     const project = await prisma.project.findFirst({
       where: {
@@ -51,14 +54,16 @@ export async function resolveScope(
         organizationId: ctx.organizationId,
         ...(q.workspaceId ? { workspaceId: q.workspaceId } : {}),
       },
-      select: { id: true },
+      select: { id: true, workspaceId: true },
     });
     if (!project) throw new NotFoundException('Project not found');
+    projectWorkspaceId = project.workspaceId;
   }
   return {
     organizationId: ctx.organizationId,
     workspaceId: q.workspaceId ?? null,
     projectId: q.projectId ?? null,
+    projectWorkspaceId,
   };
 }
 

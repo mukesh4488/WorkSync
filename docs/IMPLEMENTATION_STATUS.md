@@ -168,8 +168,9 @@ The 19 MinIO failures need the object-storage container, which this environment 
 
 ## Phase 12 progress (in progress, nothing pushed)
 
-- **Slice 1 (done):** `GET /organizations/:orgId/analytics/tasks` (see ADR-033 and ARCHITECTURE 9h). Real grouped queries, shared filters and validation (`packages/shared/src/analytics.ts`), range helper with unit tests, 22 e2e tests that compare every number with the records (edge instants of the range, reopened tasks, shared assignees, filters, tenant isolation, viewer access, validation). Not built yet: sprint and workflow analytics (slice 2) and the Analytics screen (slice 3).
+- **Slice 1 (done):** `GET /organizations/:orgId/analytics/tasks` (see ADR-033 and ARCHITECTURE 9h). Real grouped queries, shared filters and validation (`packages/shared/src/analytics.ts`), range helper with unit tests, 22 e2e tests that compare every number with the records (edge instants of the range, reopened tasks, shared assignees, filters, tenant isolation, viewer access, validation). Not built yet: the Analytics screen (slice 3).
+- **Slice 2 (done):** `GET /organizations/:orgId/analytics/sprints` and `/workflows` (ADR-033, ARCHITECTURE 9h). Sprints: completion rate, planned vs completed tasks and points, velocity, carried over and dropped, history by date overlap; completed sprints come from the frozen report, planned and active ones are counted live. Workflows: total runs, counts by status, success and failure rate (finished runs only), average duration (runs with both times only), top workflows, a daily series with every day present. Same filters and validation as slice 1. 41 new e2e tests (sprints 21, workflows 20) compare every number with the database rows and cover range edges, workspace and project filters, empty data, every run status, missing durations, tenant isolation, viewer access and validation; mutation checks killed 33 of 34 mutants (the survivor only narrows a query, same output).
 
 ## Next development task
 
-**Phase 12 — Analytics**, slice 2 (sprint and workflow analytics API). Waiting for your approval.
+**Phase 12 — Analytics**, slice 3 (the Analytics screen: filters, plain-SVG charts, states, UI tests, final docs). Waiting for your approval.

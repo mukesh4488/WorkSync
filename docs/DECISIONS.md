@@ -151,6 +151,10 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 5. **Honest edge cases:** no tasks gives `completionRate: null` (never a fake 0% or 100%); a task with two assignees counts once for each person; cancelled work is never overdue and never counted as open; workload shows the busiest 20 people and says when it was cut.
 6. **Charts are plain SVG** (as the sprint burndown already is). No chart library is added.
 
+**Sprints (slice 2).** Sprints are listed when their dates overlap the range (a sprint that ends on the first day or starts on the last day is in). A **completed** sprint is read from its frozen report (what was true when it ended, so a task edited later never rewrites history); a **planned or active** sprint is counted live from its open tasks. Cancelled tasks are not "planned". Velocity is story points completed (a missing estimate counts as 0 points). The summary (`completed`) uses only completed sprints, so a half-finished active sprint never lowers the average. A project filter means that project's workspace and only that project's tasks (sprints with none of them are left out; the scope-change numbers are `null` because they cannot be split by project). Up to 200 sprints are returned, with `truncated`.
+
+**Workflows (slice 2).** Runs are counted by the day they were created (UTC). The workspace filter is the workflow's workspace; the project filter is the project stored in the run's context. Archived workflows and archived projects stay in: they are history. "Finished" means succeeded or failed; skipped, queued and running runs are never in the success or failure rate (no finished runs gives `null`). Duration is the average of finish minus start over finished runs that have both times (`measured` says how many), `null` when none. The busiest 20 workflows are listed (ties by id), with `truncated`; the daily series always contains every day of the range.
+
 **Slices.** 1 task analytics API · 2 sprint and workflow analytics API · 3 the Analytics screen.
 
 ## ADR-032 — Notifications: ids-only, re-checked on read, idempotent (2026-12-06)

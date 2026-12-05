@@ -301,11 +301,13 @@ Related changes: `githubMergeCompletes` (boolean, default false) on projects (`P
 
 All read-only, under `/organizations/:orgId/analytics`, for every member (`content:read`). Filters on every call: `workspaceId`, `projectId`, `from`, `to` (`YYYY-MM-DD`, UTC, at most 366 days, default last 30).
 
-| Call         | Returns                                                                                                                                                                                                                                 |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /tasks` | `summary` (total, open, completed, cancelled, overdue, completion rate), `byStatus`, `byPriority`, `workload` (open tasks per person, unassigned), `series` (created and completed per day), `cycle` (completed in range, average days) |
+| Call             | Returns                                                                                                                                                                                                                                                                                                                                            |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /tasks`     | `summary` (total, open, completed, cancelled, overdue, completion rate), `byStatus`, `byPriority`, `workload` (open tasks per person, unassigned), `series` (created and completed per day), `cycle` (completed in range, average days)                                                                                                            |
+| `GET /sprints`   | `counts` (total, planned, active, completed), `completed` (tasks and points planned vs completed, completion rate, average velocity in points and tasks, carried over, dropped; completed sprints only), `sprints` (one row each: dates, tasks and points planned vs completed, completion rate, carried over, dropped, scope change), `truncated` |
+| `GET /workflows` | `summary` (total, `byStatus`, finished, success and failure rate, average duration and how many runs were measured), `workflows` (top 20 with their own counts and success rate), `truncated`, `series` (runs per day, every day present)                                                                                                          |
 
-Snapshot numbers (everything but `series` and `cycle`) ignore the date range.
+Snapshot numbers of `/tasks` (everything but `series` and `cycle`) ignore the date range. `/sprints` lists the sprints that overlap the range; `/workflows` counts runs created inside it. For sprints a project filter means that project's workspace and only its tasks.
 
 ## 10. Environments
 
