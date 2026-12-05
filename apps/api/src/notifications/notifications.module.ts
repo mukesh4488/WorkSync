@@ -1,4 +1,5 @@
 import { Module, OnModuleInit } from '@nestjs/common';
+import { canSee } from '../chat/channel-access';
 import { Permission, roleHasPermission, type NotificationRef } from '@worksync/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueModule } from '../queue/queue.module';
@@ -39,6 +40,38 @@ export class NotificationsModule implements OnModuleInit {
         }),
       ]);
       return Boolean(member && task);
+    });
+    this.access.register('CHAT_MENTION', async (who, ref) => {
+      const r = ref as NotificationRef<'CHAT_MENTION'>;
+      const member = await this.prisma.organizationMember.findUnique({
+        where: {
+          organizationId_userId: { organizationId: who.organizationId, userId: who.userId },
+        },
+        select: { role: true },
+      });
+      if (!member) return false;
+      // Still mentioned in the message as it is now, the message still exists, in this organization.
+      const message = await this.prisma.message.findFirst({
+        where: {
+          id: r.messageId,
+          channelId: r.channelId,
+          organizationId: who.organizationId,
+          deletedAt: null,
+          mentions: { some: { userId: who.userId } },
+        },
+        select: { channel: { select: { type: true, organizationId: true } } },
+      });
+      if (!message || message.channel.organizationId !== who.organizationId) return false;
+      const seat = await this.prisma.channelMember.findFirst({
+        where: { channelId: r.channelId, userId: who.userId },
+        select: { role: true },
+      });
+      // The same rule the chat itself uses: private channels and DMs need membership.
+      return canSee({
+        type: message.channel.type,
+        memberRole: seat?.role ?? null,
+        orgRole: member.role,
+      });
     });
     this.access.register('WORKFLOW_RUN_FAILED', async (who, ref) => {
       const r = ref as NotificationRef<'WORKFLOW_RUN_FAILED'>;

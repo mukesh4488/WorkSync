@@ -13,7 +13,12 @@ import {
   type SendMessageInput,
 } from '@worksync/shared';
 import type { OrgContext } from '../common/authenticated-request';
+import {
+  NOTIFY_CHAT_MENTION,
+  type NotifyChatMentionPayload,
+} from '../notifications/notification-events';
 import { PrismaService } from '../prisma/prisma.service';
+import { OutboxService } from '../queue/outbox.service';
 import { toUserRef, userRefSelect } from '../projects/mappers';
 import { canDeleteMessage, canEditMessage, canPost } from './channel-access';
 import { ChannelsService } from './channels.service';
@@ -36,6 +41,7 @@ export class MessagesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly channels: ChannelsService,
+    private readonly outbox: OutboxService,
   ) {}
 
   // ------------------------------------------------------------------- Mapping
@@ -139,6 +145,36 @@ export class MessagesService {
     return members.map((m) => m.userId);
   }
 
+  /**
+   * One outbox message per newly mentioned person, in the message's own transaction. The message
+   * carries ids only (never the text). `version` keeps the outbox key unique per edit, so a
+   * mention that is removed and added again can be queued again; the notification itself has one
+   * key per message and person, so it is never doubled.
+   */
+  private async notifyMentioned(
+    tx: Prisma.TransactionClient,
+    ctx: OrgContext,
+    channelId: string,
+    messageId: string,
+    recipientIds: readonly string[],
+    version: string,
+  ) {
+    for (const recipientId of recipientIds) {
+      const payload: NotifyChatMentionPayload = {
+        channelId,
+        messageId,
+        recipientId,
+        actorId: ctx.userId,
+      };
+      await this.outbox.add(tx, {
+        organizationId: ctx.organizationId,
+        type: NOTIFY_CHAT_MENTION,
+        payload: { ...payload },
+        dedupeKey: `${NOTIFY_CHAT_MENTION}:${messageId}:${recipientId}:${version}`,
+      });
+    }
+  }
+
   async send(ctx: OrgContext, channelId: string, input: SendMessageInput): Promise<MessageDto> {
     const { facts } = await this.channels.load(ctx, channelId);
     if (!canPost(facts)) {
@@ -155,16 +191,20 @@ export class MessagesService {
       if (!parent) throw new NotFoundException(MESSAGE_NOT_FOUND);
     }
     const mentions = await this.mentionable(channelId, input.mentions, ctx.userId);
-    const created = await this.prisma.message.create({
-      data: {
-        organizationId: ctx.organizationId,
-        channelId,
-        authorId: ctx.userId,
-        body: input.body,
-        parentId: input.parentId ?? null,
-        mentions: { create: mentions.map((userId) => ({ userId })) },
-      },
-      select: { id: true },
+    const created = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.message.create({
+        data: {
+          organizationId: ctx.organizationId,
+          channelId,
+          authorId: ctx.userId,
+          body: input.body,
+          parentId: input.parentId ?? null,
+          mentions: { create: mentions.map((userId) => ({ userId })) },
+        },
+        select: { id: true },
+      });
+      await this.notifyMentioned(tx, ctx, channelId, row.id, mentions, 'new');
+      return row;
     });
     return this.dtoOf(created.id);
   }
@@ -191,17 +231,33 @@ export class MessagesService {
       throw new ForbiddenException('You can only edit your own messages');
     }
     const mentions = await this.mentionable(channelId, input.mentions, ctx.userId);
-    await this.prisma.$transaction([
-      this.prisma.messageMention.deleteMany({ where: { messageId } }),
-      this.prisma.message.update({
+    await this.prisma.$transaction(async (tx) => {
+      const before = new Set(
+        (await tx.messageMention.findMany({ where: { messageId }, select: { userId: true } })).map(
+          (m) => m.userId,
+        ),
+      );
+      await tx.messageMention.deleteMany({ where: { messageId } });
+      const edited = await tx.message.update({
         where: { id: messageId },
         data: {
           body: input.body,
           editedAt: new Date(),
           mentions: { create: mentions.map((userId) => ({ userId })) },
         },
-      }),
-    ]);
+        select: { editedAt: true },
+      });
+      // Only people mentioned NOW and not before are told. Someone whose mention was removed is
+      // not notified, and any earlier notification stops being shown (checked again on read).
+      await this.notifyMentioned(
+        tx,
+        ctx,
+        channelId,
+        messageId,
+        mentions.filter((id) => !before.has(id)),
+        String(edited.editedAt?.getTime() ?? Date.now()),
+      );
+    });
     return this.dtoOf(messageId);
   }
 

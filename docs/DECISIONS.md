@@ -156,6 +156,8 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Triggers (slice 3).** A trigger writes an outbox message in the same transaction as the change; a worker handler turns it into a notification. This keeps the existing one-handler-per-type rule for workflow events untouched and gives retries for free. Failure notifications go to the workflow's creator only while they can still manage workflows, and are shown only to people who can.
 
+**Chat mentions (slice 4).** Chat already stores mentions (channel members only). The message transaction adds one outbox message per newly mentioned person; the worker re-checks that the mention still exists before notifying, and reading re-checks it again, so an edit that removes a mention hides the notification. Message text never leaves the chat tables.
+
 **Slices.** 1 foundation (tables, service, API, tests) · 2 real-time delivery · 3 task-assigned and workflow-failed triggers · 4 chat mentions · 5 web screens.
 
 **Trade-offs.** The unread count looks at the newest 100 unread rows so every count can be access-checked; the screen shows "99+" beyond that.

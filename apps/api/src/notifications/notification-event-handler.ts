@@ -4,7 +4,11 @@ import { UnrecoverableError } from 'bullmq';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { OutboxHandlerRegistry, type OutboxMessage } from '../queue/outbox-handlers';
-import { NOTIFY_TASK_ASSIGNED, NOTIFY_WORKFLOW_FAILED } from './notification-events';
+import {
+  NOTIFY_CHAT_MENTION,
+  NOTIFY_TASK_ASSIGNED,
+  NOTIFY_WORKFLOW_FAILED,
+} from './notification-events';
 import { NotificationsService, type CreatedNotification } from './notifications.service';
 
 const assignedPayload = z.strictObject({
@@ -12,6 +16,12 @@ const assignedPayload = z.strictObject({
   projectId: z.uuid(),
   recipientId: z.uuid(),
   actorId: z.uuid().nullable(),
+});
+const mentionPayload = z.strictObject({
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+  recipientId: z.uuid(),
+  actorId: z.uuid(),
 });
 const failedPayload = z.strictObject({ workflowId: z.uuid(), executionId: z.uuid() });
 
@@ -30,6 +40,7 @@ export class NotificationEventHandler implements OnModuleInit {
 
   onModuleInit(): void {
     this.registry.register(NOTIFY_TASK_ASSIGNED, (m) => this.taskAssigned(m));
+    this.registry.register(NOTIFY_CHAT_MENTION, (m) => this.chatMention(m));
     this.registry.register(NOTIFY_WORKFLOW_FAILED, (m) => this.workflowFailed(m));
   }
 
@@ -55,6 +66,43 @@ export class NotificationEventHandler implements OnModuleInit {
         type: 'TASK_ASSIGNED',
         ref: { taskId: p.taskId, projectId: p.projectId },
         dedupeKey: `task_assigned:${message.id}`,
+      });
+    });
+    await this.notifications.announce([created]);
+  }
+
+  /**
+   * Notifies a mentioned person, if they are STILL mentioned in the message as it is now (an
+   * edit may have removed them), the message still exists, and they can still see the channel.
+   * The key is one per message and person, so a repeat or a re-added mention never doubles it.
+   */
+  async chatMention(message: OutboxMessage): Promise<void> {
+    const p = this.parse(mentionPayload, message);
+    const created = await this.prisma.$transaction(async (tx) => {
+      const found = await tx.message.findFirst({
+        where: {
+          id: p.messageId,
+          channelId: p.channelId,
+          organizationId: message.organizationId,
+          deletedAt: null,
+          mentions: { some: { userId: p.recipientId } },
+        },
+        select: { id: true },
+      });
+      if (!found) return null;
+      const seen = await tx.channelMember.findFirst({
+        where: { channelId: p.channelId, userId: p.recipientId },
+        select: { role: true },
+      });
+      // Private channels and direct messages need membership. (Mentions only ever name members.)
+      if (!seen) return null;
+      return this.notifications.notify(tx, {
+        organizationId: message.organizationId,
+        recipientId: p.recipientId,
+        actorId: p.actorId,
+        type: 'CHAT_MENTION',
+        ref: { channelId: p.channelId, messageId: p.messageId },
+        dedupeKey: `chat_mention:${p.messageId}:${p.recipientId}`,
       });
     });
     await this.notifications.announce([created]);
