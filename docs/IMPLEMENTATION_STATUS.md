@@ -1,6 +1,6 @@
 # WorkSync — Implementation Status
 
-_Last updated: 2026-12-05_
+_Last updated: 2026-12-06_
 
 Rule: a feature moves to **Completed** only after it has been tested.
 
@@ -156,6 +156,11 @@ The 19 MinIO failures need the object-storage container, which this environment 
 - **Slice 7 (done):** the Automations screens (`apps/web/src/features/automations`): workflow list with filters and "Load more"; a form-based builder (approved triggers, conditions and the five actions; add, remove and reorder steps; field-level errors from the shared schema and the server; drafts are saved switched off); a dry-run panel that says "would" and "nothing was changed"; paginated run history with a status filter; run details with the saved definition, step-by-step logs and a confirmed Retry for eligible FAILED runs. Owners/Admins see change controls; everyone else gets read-only views. The pull-request-merged trigger can be prepared but does not start workflows until slice 8.
 - **Slice 8 (done):** the GitHub "pull request merged" trigger. The Phase 9 handler emits `github.pull_request.merged` (ids and number only) once per linked task at the first merge, inside its own transaction; the engine, outbox, worker and runner do the rest. Duplicate deliveries, unmerged pull requests, other events, other repositories or workspaces, and disabled or archived workflows start nothing. Final verification found and fixed a race (two different events merging the same pull request at once); a per-pull-request advisory lock now serializes them. New e2e file `github-workflow.e2e-spec.ts` (21 tests) with mutation checks.
 - _Limits (by decision):_ no schedules, outgoing webhooks, e-mail/chat actions, delete actions or branching; no notification when a run fails (Phase 11); old runs and outbox rows are not pruned; a workflow's PR trigger fires only for tasks linked by task key in the title or branch name.
+
+## Phase 11 progress (in progress, nothing pushed)
+
+- **Slice 1 (done):** tables `notifications` and `notification_preferences` (additive migration with an ids-only check and a member-only trigger); shared schemas; `NotificationsService.notify` (idempotent, skips self, non-members and switched-off kinds); access-rule registry that fails closed; API under `/organizations/:orgId/notifications` (list with paging, unread count capped at 99, mark one or all read, preferences). No trigger produces notifications yet. See ADR-032.
+- Slices 2 to 5 (real-time, triggers, chat mentions, screens) are not started. Task and document comment mentions are not supported (no data).
 
 ## Next development task
 

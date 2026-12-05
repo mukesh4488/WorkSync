@@ -25,6 +25,7 @@ import { StorageModule } from './storage/storage.module';
 import { TasksModule } from './tasks/tasks.module';
 import { UsersModule } from './users/users.module';
 import { WorkflowsModule } from './workflows/workflows.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
   imports: [
@@ -77,6 +78,7 @@ import { WorkflowsModule } from './workflows/workflows.module';
     SprintsModule,
     GitHubModule,
     WorkflowsModule,
+    NotificationsModule,
     RealtimeModule,
   ],
   controllers: [HealthController],

@@ -140,6 +140,22 @@ Status: **Accepted** unless stated otherwise. Date format: YYYY-MM-DD.
 
 **Decision:** User-typed search text is escaped (`%`, `_`, `\`) before use in a "contains" search. Prisma passes the text to SQL `LIKE` unchanged; without escaping, searching for `%` matched everything (found by an end-to-end test). Queries were already parameterized (no SQL injection); this fixes search correctness.
 
+## ADR-032 — Notifications: ids-only, re-checked on read, idempotent (2026-12-06)
+
+**Decision (in plain English).**
+
+1. A notification stores **only ids** (`ref`, a strict shape per kind) and who caused it. It never stores a title, message or comment text, so nothing private is copied.
+2. **Access is re-checked every time it is read.** Each kind registers a rule that matches the screen it points to. A kind with no rule is treated as "not allowed" (fails closed), and a rule that errors also means "not allowed". Anything the person cannot open is returned as `available: false` with no type, ids or text, and is left out of the unread count.
+3. **Idempotent.** `dedupeKey` is unique and the insert ignores duplicates, so a redelivered event notifies a person once. A notification is written in the caller's transaction, so it is saved or lost together with the change.
+4. **Tenant-safe.** A person only ever reads their own notifications inside the organization in the URL. A database trigger refuses a notification for someone who is not a member of the organization.
+5. **Preferences** are one row per person, organization and kind. No row means on. Turning a kind off stops it being stored. Nobody is notified about their own action.
+6. **In-app only.** The project has no e-mail provider, so none is added.
+7. **Supported kinds** (only those with data today): task assigned (event exists), workflow run failed (notify the workflow's creator), chat mention (the mention rows exist, but no event is written yet; Slice 4 adds one). **Task-comment and document-comment mentions are not supported:** there is no mention data, and none is invented here. They need a decision on a new data model first.
+
+**Slices.** 1 foundation (tables, service, API, tests) · 2 real-time delivery · 3 task-assigned and workflow-failed triggers · 4 chat mentions · 5 web screens.
+
+**Trade-offs.** The unread count looks at the newest 100 unread rows so every count can be access-checked; the screen shows "99+" beyond that.
+
 ## ADR-031 — Workflow automation: events, matching, safe actions, history (2026-12-05)
 
 **Decision (in plain English).**

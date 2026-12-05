@@ -91,10 +91,13 @@ model User {
   sprintTasksAdded SprintTask[]  @relation("SprintTaskAdder")
   sprintEvents     SprintEvent[] @relation("SprintEventActor")
 
-  githubIntegrationsConnected GitHubIntegration[] @relation("GitHubConnector")
+  githubIntegrationsConnected GitHubIntegration[]      @relation("GitHubConnector")
   githubOAuthStates           GitHubOAuthState[]
-  workflowsCreated            Workflow[]          @relation("WorkflowCreator")
-  workflowsUpdated            Workflow[]          @relation("WorkflowUpdater")
+  workflowsCreated            Workflow[]               @relation("WorkflowCreator")
+  workflowsUpdated            Workflow[]               @relation("WorkflowUpdater")
+  notificationsReceived       Notification[]           @relation("NotificationRecipient")
+  notificationsCaused         Notification[]           @relation("NotificationActor")
+  notificationPreferences     NotificationPreference[]
 
   // Team communication (Phase 7)
   createdChannels    Channel[]        @relation("ChannelCreator")
@@ -150,15 +153,17 @@ model Organization {
   sprintTasks  SprintTask[]
   sprintEvents SprintEvent[]
 
-  githubIntegration  GitHubIntegration?
-  githubOAuthStates  GitHubOAuthState[]
-  githubRepositories GitHubRepository[]
-  githubEvents       GitHubEvent[]
-  taskGithubLinks    TaskGitHubLink[]
-  outboxEvents       OutboxEvent[]
-  workflows          Workflow[]
-  workflowExecutions WorkflowExecution[]
-  workflowLogs       WorkflowExecutionLog[]
+  githubIntegration       GitHubIntegration?
+  githubOAuthStates       GitHubOAuthState[]
+  githubRepositories      GitHubRepository[]
+  githubEvents            GitHubEvent[]
+  taskGithubLinks         TaskGitHubLink[]
+  outboxEvents            OutboxEvent[]
+  workflows               Workflow[]
+  workflowExecutions      WorkflowExecution[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  workflowLogs            WorkflowExecutionLog[]
 
   @@index([ownerId])
   @@map("organizations")
@@ -1054,4 +1059,53 @@ model WorkflowExecutionLog {
   @@unique([executionId, stepIndex, attempt])
   @@index([executionId, stepIndex])
   @@map("workflow_execution_logs")
+}
+
+// ------------------------------------------------------------------ Notifications (Phase 11, ADR-032)
+
+enum NotificationType {
+  TASK_ASSIGNED
+  WORKFLOW_RUN_FAILED
+  CHAT_MENTION
+}
+
+/// "Something happened that this person should know about." It holds NO text from the thing it
+/// is about (no title, message or comment), only ids in `ref`. What the person sees is looked up
+/// again, with an access check, every time they read it. `dedupeKey` is unique, so the same event
+/// can never notify the same person twice.
+model Notification {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @db.Uuid
+  recipientId    String           @db.Uuid
+  type           NotificationType
+  /// The person who caused it. Empty for the system (for example a failed workflow run).
+  actorId        String?          @db.Uuid
+  /// Ids only, validated by a strict shared schema per type before saving.
+  ref            Json
+  dedupeKey      String           @unique
+  readAt         DateTime?        @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  recipient    User         @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor        User?        @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, organizationId, id])
+  @@index([recipientId, organizationId, readAt])
+  @@map("notifications")
+}
+
+/// One row per person, organization and kind. No row means "on" (the default).
+model NotificationPreference {
+  userId         String           @db.Uuid
+  organizationId String           @db.Uuid
+  type           NotificationType
+  inApp          Boolean          @default(true)
+  updatedAt      DateTime         @updatedAt @db.Timestamptz(3)
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([userId, organizationId, type])
+  @@map("notification_preferences")
 }

@@ -164,3 +164,8 @@ _(Phase 10 slice 6: `workflows` also has `archivedAt?` and `archivedById?`. An a
 ## 6. Migration policy
 
 Prisma Migrate, `migrate dev` locally, `migrate deploy` in production. Never edit the database by hand. Each phase adds only the tables it needs (e.g., Phase 2 = identity + tenancy; Phase 5 = projects/tasks), so each migration stays small and reviewable.
+
+## Notifications (Phase 11, slice 1)
+
+- `notifications`: `id`, `organizationId`, `recipientId`, `type` (`TASK_ASSIGNED`, `WORKFLOW_RUN_FAILED`, `CHAT_MENTION`), `actorId` (null = system), `ref` (JSON object of ids only, checked by a CHECK and by the shared schema), unique `dedupeKey`, `readAt`, `createdAt`. A trigger refuses a recipient who is not a member of the organization. Indexes on recipient, organization and id (paging) and on read state.
+- `notification_preferences`: primary key (`userId`, `organizationId`, `type`), `inApp` (no row = on).
