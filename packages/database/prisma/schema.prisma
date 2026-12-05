@@ -951,27 +951,30 @@ enum WorkflowStepStatus {
 /// project). Its scope can never change. The JSON columns are checked against versioned schemas
 /// in packages/shared before saving and again before running; the database only checks their shape.
 model Workflow {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @db.Uuid
-  workspaceId    String   @db.Uuid
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @db.Uuid
+  workspaceId    String    @db.Uuid
   /// Null = workspace-level (all eligible projects of the workspace); set = this project only.
-  projectId      String?  @db.Uuid
+  projectId      String?   @db.Uuid
   name           String
   description    String?
   /// New workflows start switched off, so nothing runs before someone has reviewed it.
-  enabled        Boolean  @default(false)
-  schemaVersion  Int      @default(1)
+  enabled        Boolean   @default(false)
+  schemaVersion  Int       @default(1)
   /// Goes up by one on every change to trigger, conditions or actions; executions record it.
-  version        Int      @default(1)
+  version        Int       @default(1)
   /// A copy of trigger.type, so finding the workflows for an event is one indexed lookup.
   triggerType    String
   trigger        Json
   conditions     Json
   actions        Json
-  createdById    String   @db.Uuid
-  updatedById    String?  @db.Uuid
-  createdAt      DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+  createdById    String    @db.Uuid
+  updatedById    String?   @db.Uuid
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+  /// Workflows are archived, never deleted: history stays. Archived = switched off for good.
+  archivedAt     DateTime? @db.Timestamptz(3)
+  archivedById   String?   @db.Uuid
 
   organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   workspace    Workspace           @relation(fields: [workspaceId, organizationId], references: [id, organizationId], onDelete: Cascade)

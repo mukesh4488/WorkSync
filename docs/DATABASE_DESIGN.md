@@ -147,6 +147,7 @@ Other changes: `projects.githubMergeCompletes` boolean default false; `task_hist
 ### Automation
 
 **Workflow** — id, organizationId*, name*, enabled bool, trigger jsonb*, conditions jsonb*, actions jsonb*, version int, createdById*, createdAt, updatedAt. IX(organizationId, enabled).
+_(Phase 10 slice 6: `workflows` also has `archivedAt?` and `archivedById?`. An archived workflow is always `enabled = false` (CHECK) and a trigger refuses any later change to it.)_
 **WorkflowExecution** — id, workflowId* FK (Cascade), organizationId*, eventId*, idempotencyKey* **UQ**(workflowId, eventId), status* enum(QUEUED, RUNNING, SUCCESS, FAILED, SKIPPED), isTest bool, attempts int, startedAt?, finishedAt?, error?. IX(workflowId, createdAt desc).
 **WorkflowExecutionLog** — id, executionId* FK (Cascade), step int, actionType*, status*, message?, data jsonb?, createdAt.
 

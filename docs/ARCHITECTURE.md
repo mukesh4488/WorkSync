@@ -99,6 +99,20 @@ Actions run as a "system actor" limited to the workflow's organization.
 - **Only real changes count:** an action that finds the value already set writes no history or activity, emits no event and sends no refresh hint. Status and assignment changes emit the usual events one chain level deeper (so loops stop at the depth and repeat rules); priority, labels and comments emit none.
 - **Real time:** after the run commits, one `OrgChangeRelay` hint is sent per task that really changed. It is best-effort; a relay failure never fails the run.
 
+**The workflow API (Phase 10, slice 6)**, under `/organizations/:orgId/workflows`:
+
+| Call                                                                                                                                                                                              | Who                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `GET /` (list, newest first, `limit` 1–100, `after` cursor, filters), `GET /:id`, `GET /:id/executions` (`limit`, `before` cursor, `status`), `GET /:id/executions/:executionId` (with step logs) | every member of the organization (`content:read`) |
+| `POST /`, `PATCH /:id`, `POST /:id/enable`, `/disable`, `/archive`, `POST /dry-run`, `POST /:id/executions/:executionId/retry`                                                                    | `workflow:manage` (Owner, Admin)                  |
+
+Other organizations get 404 on every route. Bodies are validated with the shared Zod schemas; invalid ids inside a definition (a person outside the organization, a label of another project, an unattached repository) come back as 400 with `details: [{path, message}]`.
+
+- **Create/update:** new workflows start switched off. The scope (workspace/project) is fixed. The `version` goes up only when the trigger, conditions or actions really change. The definition is checked whenever it changes and whenever the workflow is switched on. Every change writes an audit entry (`workflow.created/updated/enabled/disabled/archived`, `workflow.execution_retried`).
+- **Archive, never delete:** archiving switches the workflow off for good (`archivedAt`). It can no longer be edited, enabled or restored (a database trigger enforces this too), the engine never matches it, and a run already queued for it is SKIPPED. Executions and logs stay readable.
+- **Dry run:** takes a saved workflow or a whole definition plus an optional task and sample change. It validates the definition and ids, checks scope, trigger and each condition against the task as it is now, and lists what each action would do. It only reads: no execution, log, outbox message, audit entry or task change is written, and no action handler is called. Problems in the definition are returned in the result (outcome `invalid`), not as a request error.
+- **Manual retry:** only a FAILED run, only by a manager. Under a row lock it re-checks the workflow (exists, not archived, switched on), the run's saved definition and event, the project (exists, not archived, inside the workflow's scope) and the task. It then sets the run back to QUEUED at the failed step and stores one `workflow.execution.run` message. Two simultaneous clicks queue it once. Finished steps are never run again; the run keeps using the definition it started with.
+
 ## 7. GitHub integration flow (built in Phase 9, see ADR-030)
 
 ```

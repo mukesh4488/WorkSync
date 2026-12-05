@@ -197,6 +197,7 @@ export class WorkflowRunner {
     ) {
       return deny('FAILED', 'The task is outside the workflow’s scope');
     }
+    if (workflow.archivedAt) return deny('SKIPPED', 'The workflow was archived');
     if (!workflow.enabled) return deny('SKIPPED', 'The workflow was switched off');
     if (project.archivedAt) return deny('SKIPPED', 'The project is archived');
     const task = await tx.task.findFirst({

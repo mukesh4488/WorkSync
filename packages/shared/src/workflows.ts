@@ -274,12 +274,63 @@ export const updateWorkflowSchema = z
   .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
 export type UpdateWorkflowInput = z.infer<typeof updateWorkflowSchema>;
 
+export const WORKFLOWS_PAGE_DEFAULT = 25;
+export const WORKFLOWS_PAGE_MAX = 100;
+
 export const listWorkflowsQuerySchema = z.object({
   workspaceId: z.uuid().optional(),
   projectId: z.uuid().optional(),
   enabled: z.enum(['true', 'false']).optional(),
+  /** Archived workflows are hidden unless asked for: 'true' = only archived. */
+  archived: z.enum(['true', 'false']).default('false'),
+  /** Cursor: the id of the last workflow already shown. Returns the page after it. */
+  after: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(WORKFLOWS_PAGE_MAX).default(WORKFLOWS_PAGE_DEFAULT),
 });
 export type ListWorkflowsQuery = z.infer<typeof listWorkflowsQuerySchema>;
+
+export const listExecutionsQuerySchema = z.object({
+  status: z.enum(WORKFLOW_EXECUTION_STATUSES).optional(),
+  /** Cursor: the id of the last (oldest) execution already shown. Returns the page after it. */
+  before: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(WORKFLOWS_PAGE_MAX).default(WORKFLOWS_PAGE_DEFAULT),
+});
+export type ListExecutionsQuery = z.infer<typeof listExecutionsQuerySchema>;
+
+/**
+ * Dry run: "what would this do for this task?" with no side effects. Give either the id of a
+ * saved workflow, or a whole definition (with its scope). The definition is checked by the
+ * server and problems come back in the result, not as a request error, so a form can show them.
+ * `event` describes the change that would start it (only needed for triggers with options).
+ */
+export const dryRunWorkflowSchema = z
+  .object({
+    workflowId: z.uuid().optional(),
+    definition: z
+      .object({
+        workspaceId: z.uuid(),
+        projectId: z.uuid().nullish(),
+        trigger: z.unknown(),
+        conditions: z.unknown().optional(),
+        actions: z.unknown(),
+      })
+      .strict()
+      .optional(),
+    taskId: z.uuid().optional(),
+    event: z
+      .object({
+        from: z.enum(TASK_STATUSES).optional(),
+        to: z.enum(TASK_STATUSES).optional(),
+        userId: z.uuid().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
+  .refine((v) => (v.workflowId === undefined) !== (v.definition === undefined), {
+    message: 'Send either "workflowId" or "definition"',
+  });
+export type DryRunWorkflowInput = z.infer<typeof dryRunWorkflowSchema>;
 
 // ------------------------------------------------------------- Pure rules
 
@@ -405,8 +456,11 @@ export interface WorkflowDto {
   conditions: WorkflowCondition[];
   actions: WorkflowAction[];
   createdById: string;
+  updatedById: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Set once archived. An archived workflow is switched off and can never run or change again. */
+  archivedAt: string | null;
 }
 
 export interface WorkflowExecutionDto {
@@ -419,7 +473,11 @@ export interface WorkflowExecutionDto {
   attempts: number;
   nextStep: number;
   depth: number;
+  /** Why it failed or was skipped. Safe facts only. */
   error: string | null;
+  /** The task and project the run was about (ids only). */
+  taskId: string | null;
+  projectId: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -436,4 +494,35 @@ export interface WorkflowExecutionLogDto {
   outcome: Record<string, unknown> | null;
   error: string | null;
   createdAt: string;
+}
+
+export interface WorkflowExecutionDetailDto {
+  execution: WorkflowExecutionDto;
+  /** The definition exactly as this run used it (later edits do not change it). */
+  definition: {
+    schemaVersion: number;
+    trigger: unknown;
+    conditions: unknown[];
+    actions: unknown[];
+  };
+  logs: WorkflowExecutionLogDto[];
+  /** True only for a FAILED run whose workflow is still usable (the caller must also be allowed). */
+  retryable: boolean;
+}
+
+export type DryRunOutcome = 'would_run' | 'would_not_run' | 'invalid' | 'incomplete';
+
+export interface DryRunResultDto {
+  /** Nothing was changed, queued, logged or audited. Always true. */
+  dryRun: true;
+  outcome: DryRunOutcome;
+  /** Problems with the definition (empty when it is valid). */
+  issues: { path: string; message: string }[];
+  /** Does the task sit inside the workflow's scope? Null = no task was given. */
+  scope: { ok: boolean; message: string } | null;
+  trigger: { result: 'match' | 'no_match' | 'not_checked'; message: string };
+  conditions: { type: string; passed: boolean | null; message: string }[];
+  /** What each action would do to this task right now, in order. */
+  actions: { step: number; type: string; summary: string; wouldChange: boolean | null }[];
+  notes: string[];
 }

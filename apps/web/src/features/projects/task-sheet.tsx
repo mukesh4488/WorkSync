@@ -113,7 +113,7 @@ function HistoryPanel({
 
 // ----------------------------------------------------------------- comments
 
-function CommentItem({
+export function CommentItem({
   comment,
   orgId,
   taskId,

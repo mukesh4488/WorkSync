@@ -101,6 +101,7 @@ export class WorkflowEngine {
       where: {
         organizationId,
         enabled: true,
+        archivedAt: null,
         triggerType: event.event,
         workspaceId: event.workspaceId,
         OR: [{ projectId: null }, { projectId: event.projectId }],
