@@ -67,6 +67,8 @@ Then open `.env` and replace `JWT_ACCESS_SECRET` with a real random value:
 node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
 ```
 
+Optionally add a second secret, `REFRESH_RECOVERY_SECRET` (same command, any random 32+ characters). It lets a browser safely repeat a refresh whose answer was lost, instead of signing the person out (ADR-035, point 9). It is **required in production** (the API refuses to start without it) and optional locally: without it everything works, but a lost answer signs you out. All API servers must share the same value. Changing it later signs nobody out; it only stops recovery of refreshes that were in flight at that moment.
+
 ```powershell
 docker compose up -d
 ```
