@@ -525,3 +525,62 @@ describe('Collaboration server', () => {
     });
   });
 });
+
+describe('Collaboration server health endpoint', () => {
+  let prisma: PrismaClient;
+  beforeAll(() => {
+    prisma = makePrisma();
+  });
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  const httpUrl = (collab: CollaborationServer, path = '/health') =>
+    `http://127.0.0.1:${collab.server.address.port}${path}`;
+
+  it('answers 200 with the service name while the database answers', async () => {
+    const { collab } = await startServer(prisma);
+    try {
+      const res = await fetch(httpUrl(collab));
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(await res.json()).toEqual({
+        service: 'collaboration',
+        status: 'ok',
+        database: 'up',
+      });
+    } finally {
+      await collab.stop();
+    }
+  });
+
+  it('answers 503 when the database does not answer', async () => {
+    const broken = {
+      $queryRaw: () => Promise.reject(new Error('db down')),
+    } as unknown as PrismaClient;
+    const { collab } = await startServer(broken);
+    try {
+      const res = await fetch(httpUrl(collab));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({
+        service: 'collaboration',
+        status: 'unavailable',
+        database: 'down',
+      });
+    } finally {
+      await collab.stop();
+    }
+  });
+
+  it('only /health is special: other paths keep the normal reply, and a POST is not a health check', async () => {
+    const { collab } = await startServer(prisma);
+    try {
+      const other = await fetch(httpUrl(collab, '/anything'));
+      expect(await other.text()).toBe('Welcome to Hocuspocus!');
+      const post = await fetch(httpUrl(collab), { method: 'POST' });
+      expect(await post.text()).toBe('Welcome to Hocuspocus!');
+    } finally {
+      await collab.stop();
+    }
+  });
+});

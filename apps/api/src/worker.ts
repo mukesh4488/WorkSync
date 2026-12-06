@@ -6,6 +6,7 @@ import { AppModule } from './app.module';
 import type { Env } from './config/env';
 import { OutboxDispatcher } from './queue/outbox-dispatcher';
 import { OutboxWorker } from './queue/outbox-worker';
+import { WorkerHealthServer } from './queue/worker-health';
 import { WorkflowRecovery } from './workflows/workflow-recovery.service';
 
 /**
@@ -14,6 +15,7 @@ import { WorkflowRecovery } from './workflows/workflow-recovery.service';
  * automation and notifications later). Run as many copies as needed; they never double up.
  */
 async function bootstrap(): Promise<void> {
+  process.env.WORKSYNC_SERVICE = 'worker'; // the log lines name this process (see app.module.ts)
   const app = await NestFactory.createApplicationContext(AppModule, { bufferLogs: true });
   const logger = app.get(Logger);
   app.useLogger(logger);
@@ -27,6 +29,7 @@ async function bootstrap(): Promise<void> {
   app.get(OutboxWorker).start();
   app.get(OutboxDispatcher).startBackground();
   app.get(WorkflowRecovery).startBackground(); // re-queues executions whose job was lost
+  app.get(WorkerHealthServer).start(); // GET /health for the container health check
   logger.log('WorkSync worker is running');
 }
 

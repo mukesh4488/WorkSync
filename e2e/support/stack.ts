@@ -41,6 +41,8 @@ export function stackEnv(): Record<string, string> {
     WEB_ORIGIN: WEB_URL,
     COOKIE_SECURE: 'false',
     THROTTLE_DISABLED: 'true',
+    // the browser tests do not need the worker's health endpoint (and must not fight over its port)
+    WORKER_HEALTH_PORT: '0',
     QUEUE_PREFIX: `wse2e-${process.pid}`,
     // the web server forwards /api and /collab to this stack
     WORKSYNC_API_URL: API_URL,

@@ -5,6 +5,7 @@ import { OutboxService } from './outbox.service';
 import { OutboxWorker } from './outbox-worker';
 import { QueueConnection } from './queue-connection';
 import { QueueConfig } from './queue.config';
+import { WorkerHealthServer } from './worker-health';
 
 @Module({
   providers: [
@@ -14,7 +15,15 @@ import { QueueConfig } from './queue.config';
     OutboxHandlerRegistry,
     OutboxDispatcher,
     OutboxWorker,
+    WorkerHealthServer,
   ],
-  exports: [OutboxService, OutboxHandlerRegistry, OutboxDispatcher, OutboxWorker, QueueConfig],
+  exports: [
+    OutboxService,
+    OutboxHandlerRegistry,
+    OutboxDispatcher,
+    OutboxWorker,
+    QueueConfig,
+    WorkerHealthServer,
+  ],
 })
 export class QueueModule {}

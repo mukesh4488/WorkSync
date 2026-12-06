@@ -40,6 +40,11 @@ export class OutboxWorker implements OnApplicationShutdown {
     this.worker.on('error', (error) => this.log.warn(`Queue error: ${describe(error)}`));
   }
 
+  /** Is the queue worker started and not shutting down? For health checks. */
+  isRunning(): boolean {
+    return this.worker?.isRunning() ?? false;
+  }
+
   private async process(job: Job): Promise<void> {
     const outboxId = (job.data as { outboxId?: unknown }).outboxId;
     if (typeof outboxId !== 'string') throw new UnrecoverableError('Job has no outbox id');

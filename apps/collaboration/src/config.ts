@@ -6,6 +6,7 @@ const schema = z.object({
   WEB_ORIGIN: z.url().default('http://localhost:5173'),
   COLLABORATION_PORT: z.coerce.number().int().min(1).max(65535).default(4001),
   COLLABORATION_ADDRESS: z.string().default('127.0.0.1'),
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'fatal', 'silent']).default('info'),
 });
 export type CollabConfig = z.infer<typeof schema>;
 

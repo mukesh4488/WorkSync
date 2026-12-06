@@ -42,6 +42,8 @@ import { NotificationsModule } from './notifications/notifications.module';
       useFactory: (config: ConfigService<Env, true>) => ({
         pinoHttp: {
           level: config.get('LOG_LEVEL', { infer: true }),
+          // Every log line says which process wrote it (api, or worker: worker.ts sets this).
+          base: { service: process.env.WORKSYNC_SERVICE ?? 'api', pid: process.pid },
           // Every request gets an id (also returned in error responses) to trace problems.
           genReqId: (req, res) => {
             const incoming = req.headers['x-request-id'];

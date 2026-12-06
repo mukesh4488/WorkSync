@@ -17,12 +17,18 @@ export class OutboxDispatcher implements OnApplicationShutdown {
   private readonly log = new Logger(OutboxDispatcher.name);
   private timer: NodeJS.Timeout | null = null;
   private running = false;
+  private lastRound: number | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly connection: QueueConnection,
     private readonly config: QueueConfig,
   ) {}
+
+  /** When the last background round ended (success or not); null before the first one. For health checks. */
+  get lastRoundAt(): number | null {
+    return this.lastRound;
+  }
 
   /** One round. Returns how many messages were handed to the queue. */
   async dispatchBatch(): Promise<number> {
@@ -75,6 +81,7 @@ export class OutboxDispatcher implements OnApplicationShutdown {
         );
       } finally {
         this.running = false;
+        this.lastRound = Date.now();
       }
     };
     this.timer = setInterval(() => void tick(), this.config.pollMs);

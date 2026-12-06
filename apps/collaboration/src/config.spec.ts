@@ -11,6 +11,11 @@ describe('collaboration settings', () => {
     expect(c.COLLABORATION_PORT).toBe(4001);
     expect(c.WEB_ORIGIN).toBe('http://localhost:5173');
     expect(c.COLLABORATION_ADDRESS).toBe('127.0.0.1');
+    expect(c.LOG_LEVEL).toBe('info');
+  });
+  it('accepts a log level and refuses an unknown one', () => {
+    expect(loadConfig({ ...valid, LOG_LEVEL: 'warn' }).LOG_LEVEL).toBe('warn');
+    expect(() => loadConfig({ ...valid, LOG_LEVEL: 'verbose' })).toThrow(/LOG_LEVEL/);
   });
   it('refuses to start without a database or with a short secret', () => {
     expect(() => loadConfig({ JWT_ACCESS_SECRET: valid.JWT_ACCESS_SECRET })).toThrow(

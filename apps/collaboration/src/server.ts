@@ -65,6 +65,27 @@ export function createCollaborationServer(options: CollaborationOptions): Collab
     // Updates bigger than this are refused before they are read into memory.
     websocketOptions: { maxPayload: 2 * 1024 * 1024 },
 
+    // GET /health for the container health check: 200 while the database answers, else 503.
+    async onRequest({ request, response }) {
+      if (request.method !== 'GET' || request.url?.split('?')[0] !== '/health') return;
+      const databaseUp = await prisma.$queryRaw`SELECT 1`.then(
+        () => true,
+        () => false,
+      );
+      response.writeHead(databaseUp ? 200 : 503, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
+      response.end(
+        JSON.stringify({
+          service: 'collaboration',
+          status: databaseUp ? 'ok' : 'unavailable',
+          database: databaseUp ? 'up' : 'down',
+        }),
+      );
+      throw null; // the answer is sent; stops Hocuspocus' default reply (its convention, as in onUpgrade)
+    },
+
     async onUpgrade({ request, socket }) {
       const origin = request.headers.origin;
       if (origin !== undefined && origin !== allowedOrigin) {
