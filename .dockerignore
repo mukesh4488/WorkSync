@@ -1,0 +1,28 @@
+# Keep the build context small and keep secrets and local state out of every image.
+.git
+.github
+.vscode
+.idea
+node_modules
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+packages/database/src/generated
+e2e/.results
+e2e/test-results
+.local-data
+*.log
+
+# Settings files hold secrets: never copy them into an image (only the .example files are documents).
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# Not needed to build or run the services
+docs
+e2e
+README.md
+docker-compose*.yml
+infrastructure/docker/verify
