@@ -26,6 +26,9 @@ import { CookieService, REFRESH_COOKIE } from './cookie.service';
 import { SessionMeta } from './token.service';
 import { toPublicUser } from './user.mapper';
 
+/** Header carrying the one-time recovery key of a refresh (ADR-035, point 9). */
+export const REFRESH_RECOVERY_HEADER = 'x-refresh-recovery-key';
+
 // Brute-force protection: at most 10 attempts per minute per IP on these routes.
 const STRICT_LIMIT = { default: { limit: 10, ttl: 60_000 } };
 
@@ -80,7 +83,12 @@ export class AuthController {
     const raw = (req.cookies as Record<string, string> | undefined)?.[REFRESH_COOKIE];
     if (!raw) throw new UnauthorizedException('Not authenticated');
     try {
-      const session = await this.auth.refresh(raw, sessionMeta(req));
+      const key = req.headers[REFRESH_RECOVERY_HEADER];
+      const session = await this.auth.refresh(
+        raw,
+        sessionMeta(req),
+        typeof key === 'string' ? key : undefined,
+      );
       this.cookies.setAuthCookies(res, session.accessToken, session.refreshToken);
       return { user: session.user };
     } catch (error) {

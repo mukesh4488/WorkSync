@@ -53,6 +53,24 @@ describe('environment validation', () => {
     );
   });
 
+  it('requires a real recovery secret in production, and accepts none elsewhere', () => {
+    const prod = { ...valid, NODE_ENV: 'production' };
+    expect(() => validateEnv(prod)).toThrow(/REFRESH_RECOVERY_SECRET/);
+    expect(() =>
+      validateEnv({
+        ...prod,
+        REFRESH_RECOVERY_SECRET: 'change-me-generate-a-random-secret-of-32-plus-chars',
+      }),
+    ).toThrow(/REFRESH_RECOVERY_SECRET/);
+    expect(() => validateEnv({ ...valid, REFRESH_RECOVERY_SECRET: 'short' })).toThrow(
+      /REFRESH_RECOVERY_SECRET/,
+    );
+    expect(
+      validateEnv({ ...prod, REFRESH_RECOVERY_SECRET: 'x'.repeat(40) }).REFRESH_RECOVERY_SECRET,
+    ).toBe('x'.repeat(40));
+    expect(validateEnv(valid).REFRESH_RECOVERY_SECRET).toBeUndefined();
+  });
+
   it('refuses the example secret in production', () => {
     expect(() =>
       validateEnv({

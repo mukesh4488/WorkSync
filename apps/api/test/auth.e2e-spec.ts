@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { PrismaService } from '../src/prisma/prisma.service';
 import {
@@ -260,6 +261,149 @@ describe('Authentication (e2e)', () => {
 
     it('rejects refresh with no cookie', async () => {
       expect((await browser(app).post('/api/v1/auth/refresh')).status).toBe(401);
+    });
+  });
+
+  describe('refresh recovery: a lost answer can be repeated (ADR-035, point 9)', () => {
+    const newKey = () => randomBytes(16).toString('base64url');
+    const refreshWith = (raw: string, key?: string) => {
+      const req = request(app.getHttpServer())
+        .post('/api/v1/auth/refresh')
+        .set('X-Requested-With', 'worksync')
+        .set('Cookie', `ws_refresh=${raw}`);
+      return key === undefined ? req : req.set('X-Refresh-Recovery-Key', key);
+    };
+    const refreshOf = (res: request.Response) =>
+      /ws_refresh=([^;]+)/.exec(setCookies(res).join(';'))?.[1] ?? '';
+    const accessOf = (res: request.Response) =>
+      /ws_access=([^;]+)/.exec(setCookies(res).join(';'))?.[1] ?? '';
+    const actions = async () => (await prisma.auditLog.findMany()).map((a) => a.action);
+
+    /** A signed-in person whose first refresh token is returned. */
+    async function signedIn(email = 'ada@example.com') {
+      const reg = await browser(app)
+        .post('/api/v1/auth/register')
+        .send({ name: 'Ada', email, password: STRONG_PASSWORD });
+      return refreshOf(reg);
+    }
+    const familyIsDead = async () =>
+      (await prisma.refreshToken.count({ where: { revokedAt: null } })) === 0;
+
+    it('1. a lost answer is recovered: the repeat returns the same new token and a working session', async () => {
+      const first = await signedIn();
+      const key = newKey();
+
+      const original = await refreshWith(first, key); // the answer to this one is "lost"
+      expect(original.status).toBe(200);
+      const successor = refreshOf(original);
+
+      const repeat = await refreshWith(first, key);
+      expect(repeat.status).toBe(200);
+      expect(refreshOf(repeat)).toBe(successor);
+      const me = await request(app.getHttpServer())
+        .get('/api/v1/auth/me')
+        .set('Cookie', `ws_access=${accessOf(repeat)}`);
+      expect(me.status).toBe(200);
+
+      expect(setCookies(repeat).join(';')).toMatch(/ws_refresh=[^;]+;.*HttpOnly/i);
+      expect(await prisma.refreshToken.count()).toBe(2); // no second live token was made
+      expect(await prisma.refreshToken.count({ where: { revokedAt: null } })).toBe(1);
+      const seen = await actions();
+      expect(seen).toContain('auth.refresh_recovered');
+      expect(seen).not.toContain('auth.refresh_token_reuse_detected');
+    });
+
+    it('2. repeating again and again returns the same token, and the session keeps working', async () => {
+      const first = await signedIn();
+      const key = newKey();
+      const successor = refreshOf(await refreshWith(first, key));
+      for (let i = 0; i < 3; i++) {
+        const again = await refreshWith(first, key);
+        expect(again.status).toBe(200);
+        expect(refreshOf(again)).toBe(successor);
+      }
+      expect(await prisma.refreshToken.count()).toBe(2);
+      expect((await refreshWith(successor, newKey())).status).toBe(200); // normal use continues
+    });
+
+    it('3. a wrong recovery key is theft: the whole family is revoked', async () => {
+      const first = await signedIn();
+      const successor = refreshOf(await refreshWith(first, newKey()));
+
+      expect((await refreshWith(first, newKey())).status).toBe(401);
+
+      expect(await familyIsDead()).toBe(true);
+      expect((await refreshWith(successor)).status).toBe(401); // the newest token died too
+      expect(await actions()).toContain('auth.refresh_token_reuse_detected');
+    });
+
+    it.each([
+      ['no key at all', undefined],
+      ['an empty key', ''],
+      ['a key that is too short', 'short'],
+      ['a key with forbidden characters', 'not a valid key !!!!!!!!!!!!!!'],
+    ])('4. %s on a used token keeps the strict reuse behaviour', async (_label, badKey) => {
+      const first = await signedIn();
+      const successor = refreshOf(await refreshWith(first, newKey()));
+
+      expect((await refreshWith(first, badKey)).status).toBe(401);
+
+      expect(await familyIsDead()).toBe(true);
+      expect((await refreshWith(successor)).status).toBe(401);
+      expect(await actions()).toContain('auth.refresh_token_reuse_detected');
+    });
+
+    it('5. once the successor has been used there is no recovery: the family is revoked', async () => {
+      const first = await signedIn();
+      const key = newKey();
+      const successor = refreshOf(await refreshWith(first, key));
+      const next = refreshOf(await refreshWith(successor)); // the person carried on
+
+      expect((await refreshWith(first, key)).status).toBe(401); // right key, too late
+
+      expect(await familyIsDead()).toBe(true);
+      expect((await refreshWith(next)).status).toBe(401);
+      expect(await actions()).toContain('auth.refresh_token_reuse_detected');
+    });
+
+    it('does not recover after logout, and a key from one session never works for another', async () => {
+      const key = newKey();
+      const aliceFirst = await signedIn('alice@example.com');
+      const bobFirst = await signedIn('bob@example.com');
+      await refreshWith(aliceFirst, key);
+      await refreshWith(bobFirst, key); // the same key value, a different old token
+
+      // Bob's old token with Alice's old token's key pair is just Bob's own pair: it recovers Bob only.
+      const bobAgain = await refreshWith(bobFirst, key);
+      expect(bobAgain.status).toBe(200);
+      const aliceAgain = await refreshWith(aliceFirst, key);
+      expect(refreshOf(aliceAgain)).not.toBe(refreshOf(bobAgain));
+
+      // logout ends the family: recovery is refused afterwards
+      const out = await request(app.getHttpServer())
+        .post('/api/v1/auth/logout')
+        .set('X-Requested-With', 'worksync')
+        .set('Cookie', `ws_refresh=${refreshOf(aliceAgain)}`);
+      expect(out.status).toBe(204);
+      expect((await refreshWith(aliceFirst, key)).status).toBe(401);
+    });
+
+    it('6. simultaneous repeats of one refresh all succeed with the same token and do not revoke the session', async () => {
+      for (let round = 0; round < 5; round++) {
+        await resetDatabase(app);
+        const first = await signedIn();
+        const key = newKey();
+
+        const results = await Promise.all(Array.from({ length: 6 }, () => refreshWith(first, key)));
+
+        expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200, 200]);
+        const tokens = new Set(results.map(refreshOf));
+        expect(tokens.size).toBe(1);
+        expect(await prisma.refreshToken.count()).toBe(2);
+        expect(await prisma.refreshToken.count({ where: { revokedAt: null } })).toBe(1);
+        expect(await actions()).not.toContain('auth.refresh_token_reuse_detected');
+        expect((await refreshWith([...tokens][0]!, newKey())).status).toBe(200); // still alive
+      }
     });
   });
 

@@ -42,6 +42,6 @@ export function configureApp(app: INestApplication): void {
     origin: config.get('WEB_ORIGIN', { infer: true }), // only our own frontend
     credentials: true, // allow cookies
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'X-Requested-With'],
+    allowedHeaders: ['Content-Type', 'X-Requested-With', 'X-Refresh-Recovery-Key'],
   });
 }

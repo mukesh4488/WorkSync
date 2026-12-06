@@ -17,6 +17,15 @@ export const envSchema = z
     JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
     ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(15),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(14),
+    /**
+     * Secret that derives the next refresh token when the browser sends a recovery key (ADR-035,
+     * point 9). Required in production. Without it, recovery is switched off and every replay of a
+     * used refresh token is treated as theft, exactly as before.
+     */
+    REFRESH_RECOVERY_SECRET: z
+      .string()
+      .min(32, 'REFRESH_RECOVERY_SECRET must be at least 32 characters')
+      .optional(),
     COOKIE_SECURE: z.enum(['true', 'false']).optional(),
 
     // Object storage (S3-compatible: MinIO locally, any S3 in production). All optional: without
@@ -104,6 +113,15 @@ export const envSchema = z
           code: 'custom',
           path: ['API_PUBLIC_URL'],
           message: 'API_PUBLIC_URL must use https in production',
+        });
+      }
+    }
+    if (env.NODE_ENV === 'production') {
+      if (!env.REFRESH_RECOVERY_SECRET || env.REFRESH_RECOVERY_SECRET.startsWith('change-me')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['REFRESH_RECOVERY_SECRET'],
+          message: 'REFRESH_RECOVERY_SECRET is required in production (generate a real secret)',
         });
       }
     }

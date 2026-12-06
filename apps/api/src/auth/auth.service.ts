@@ -82,8 +82,12 @@ export class AuthService {
   }
 
   /** Swaps a refresh token for a fresh pair. */
-  async refresh(rawRefreshToken: string, meta: SessionMeta): Promise<AuthSession> {
-    const { userId, raw } = await this.tokens.rotate(rawRefreshToken, meta);
+  async refresh(
+    rawRefreshToken: string,
+    meta: SessionMeta,
+    recoveryKey?: string,
+  ): Promise<AuthSession> {
+    const { userId, raw } = await this.tokens.rotate(rawRefreshToken, meta, recoveryKey);
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || !user.isActive) {
       await this.tokens.revokeAllForUser(userId);

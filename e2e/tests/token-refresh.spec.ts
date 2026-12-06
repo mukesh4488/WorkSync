@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Route } from '@playwright/test';
+import { auditCount, refreshTokens } from '../support/db';
 import { createOrg, signUp } from '../support/seed';
 import { ACCESS_COOKIE, REFRESH_COOKIE, cookieValue, expireAccessToken } from '../support/session';
 import { WEB_URL } from '../support/stack';
@@ -80,40 +81,191 @@ test.describe('automatic token refresh', () => {
     expect((await context.request.get('/api/v1/auth/me')).status()).toBe(401);
   });
 
-  // KNOWN LIMITATION (reported in IMPLEMENTATION_STATUS, Phase 14; needs a decision before it is
-  // changed because it touches how refresh tokens are protected). The server replaces the refresh
-  // token on every refresh, and presenting an already-replaced token ends the whole session (theft
-  // protection). If the answer to a refresh is lost (the tab is reloaded or closed at that very
-  // moment), the browser keeps the replaced token and the person is signed out at the next visit.
-  // This test reproduces that without timing luck: the refresh is made "elsewhere" with the
-  // browser's token, so the browser never receives the new one. It is marked as an expected
-  // failure; when the behaviour is fixed it will start passing and must then be un-marked.
-  test.fail(
-    'a refresh whose answer was lost does not sign the person out (known limitation)',
-    async ({ page, context, playwright }) => {
-      const me = await signUp(context, 'lostanswer');
-      const org = await createOrg(me);
+  // ---- recovery of a refresh whose answer was lost (ADR-035, point 9) -------------------------
+  // The page's refresh is really processed by the server, but its answer never reaches the browser.
+  // This is made deterministic by sending the page's own request from a SEPARATE client (so the new
+  // cookies go to that client, not to the browser) and then dropping or holding the page's request.
+  const RECOVERY_STORAGE = 'worksync.refresh-recovery-key';
+  const REFRESH_URL = '**/api/v1/auth/refresh';
+
+  /** Makes the server process the page's refresh while the browser never gets the answer. */
+  async function processWithoutAnswering(route: Route, elsewhere: APIRequestContext) {
+    const sent = await route.request().allHeaders();
+    const res = await elsewhere.post('/api/v1/auth/refresh', {
+      headers: {
+        'X-Requested-With': 'worksync',
+        Cookie: sent.cookie ?? '',
+        ...(sent['x-refresh-recovery-key']
+          ? { 'X-Refresh-Recovery-Key': sent['x-refresh-recovery-key'] }
+          : {}),
+      },
+    });
+    return { status: res.status(), key: sent['x-refresh-recovery-key'] };
+  }
+
+  test('a page reloaded while its refresh is unanswered recovers the SAME new token and stays signed in', async ({
+    page,
+    context,
+    playwright,
+  }) => {
+    const me = await signUp(context, 'reloadmid');
+    const org = await createOrg(me);
+    await page.goto(`/o/${org.slug}/dashboard`);
+    await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+    await page.goto('about:blank');
+    await expireAccessToken(context, me.id);
+    const elsewhere = await playwright.request.newContext({ baseURL: WEB_URL });
+
+    let processed!: (v: { status: number; key?: string }) => void;
+    const wasProcessed = new Promise<{ status: number; key?: string }>((r) => (processed = r));
+    let finished!: () => void;
+    const done = new Promise<void>((r) => (finished = r));
+    let calls = 0;
+    await page.route(REFRESH_URL, async (route) => {
+      calls++;
+      if (calls > 1) return route.continue(); // every later refresh goes through normally
+      processed(await processWithoutAnswering(route, elsewhere));
+      await done; // never answered: the reload below cancels this request
+      await route.abort().catch(() => undefined);
+    });
+
+    try {
+      void page.goto(`/o/${org.slug}/dashboard`).catch(() => undefined);
+      const first = await wasProcessed;
+      expect(first.status).toBe(200); // the server has replaced the refresh token
+      expect(first.key).toMatch(/^[A-Za-z0-9_-]{22}$/);
+      // the recovery key was saved BEFORE the request, and no token is ever stored by the page
+      const stored = await page.evaluate(() => ({ ...localStorage }));
+      expect(stored[RECOVERY_STORAGE]).toBe(first.key);
+      const savedText = JSON.stringify(stored);
+      for (const cookie of await context.cookies(WEB_URL)) {
+        if ([ACCESS_COOKIE, REFRESH_COOKIE].includes(cookie.name)) {
+          expect(savedText).not.toContain(cookie.value);
+        }
+      }
+      expect(savedText).not.toContain('eyJ'); // no JWT of any kind
+      expect(await refreshTokens(me.id)).toEqual([{ revoked: true }, { revoked: false }]);
+
+      // the person reloads; the next refresh repeats with the saved key
+      await page.reload();
+      await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`/o/${org.slug}/dashboard`));
+      expect((await context.request.get('/api/v1/auth/me')).status()).toBe(200);
+      expect(calls).toBe(2); // the lost request, then the reloaded page's own refresh
+
+      // recovered, not re-issued: still exactly two tokens, one live; no theft alarm
+      expect(await refreshTokens(me.id)).toEqual([{ revoked: true }, { revoked: false }]);
+      expect(await auditCount(me.id, 'auth.refresh_recovered')).toBe(1);
+      expect(await auditCount(me.id, 'auth.refresh_token_reuse_detected')).toBe(0);
+      expect(await page.evaluate((k) => localStorage.getItem(k), RECOVERY_STORAGE)).toBeNull(); // forgotten once answered
+    } finally {
+      finished();
+      await elsewhere.dispose();
+    }
+  });
+
+  test('a dropped answer in a live page is repeated once with the same key and the person stays signed in', async ({
+    page,
+    context,
+    playwright,
+  }) => {
+    const me = await signUp(context, 'dropped');
+    const org = await createOrg(me);
+    await page.goto(`/o/${org.slug}/dashboard`);
+    await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+    await page.goto('about:blank');
+    await expireAccessToken(context, me.id);
+    const elsewhere = await playwright.request.newContext({ baseURL: WEB_URL });
+
+    const keys: (string | undefined)[] = [];
+    let dropped = false;
+    await page.route(REFRESH_URL, async (route) => {
+      keys.push((await route.request().allHeaders())['x-refresh-recovery-key']);
+      if (dropped) return route.continue();
+      dropped = true;
+      expect((await processWithoutAnswering(route, elsewhere)).status).toBe(200);
+      await route.abort('connectionreset'); // the answer is lost in the network
+    });
+
+    try {
       await page.goto(`/o/${org.slug}/dashboard`);
       await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
-      await page.goto('about:blank');
-
-      const refresh = (await context.cookies(WEB_URL + '/api/v1/auth')).find(
-        (c) => c.name === REFRESH_COOKIE,
-      )!;
-      const elsewhere = await playwright.request.newContext({ baseURL: WEB_URL });
-      const res = await elsewhere.post('/api/v1/auth/refresh', {
-        headers: { 'X-Requested-With': 'worksync', Cookie: `${REFRESH_COOKIE}=${refresh.value}` },
-      });
-      expect(res.status()).toBe(200); // the server replaced the token; the browser was not told
+      expect(keys).toHaveLength(2); // the request and one repeat
+      expect(keys[1]).toBe(keys[0]); // with the SAME key
+      expect(await refreshTokens(me.id)).toEqual([{ revoked: true }, { revoked: false }]);
+      expect(await auditCount(me.id, 'auth.refresh_recovered')).toBe(1);
+      expect(await auditCount(me.id, 'auth.refresh_token_reuse_detected')).toBe(0);
+    } finally {
       await elsewhere.dispose();
+    }
+  });
 
-      await expireAccessToken(context, me.id);
-      await page.goto(`/o/${org.slug}/dashboard`);
-      await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible({
-        timeout: 5_000,
+  test('replaying a used refresh token WITHOUT its recovery key is still theft: the session ends', async ({
+    page,
+    context,
+    playwright,
+  }) => {
+    const me = await signUp(context, 'replay');
+    const org = await createOrg(me);
+    await page.goto(`/o/${org.slug}/dashboard`);
+    await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+    await page.goto('about:blank');
+
+    // someone else uses the browser's refresh token (no recovery key), so the browser's copy is stale
+    const refresh = (await context.cookies(WEB_URL + '/api/v1/auth')).find(
+      (c) => c.name === REFRESH_COOKIE,
+    )!;
+    const elsewhere = await playwright.request.newContext({ baseURL: WEB_URL });
+    const res = await elsewhere.post('/api/v1/auth/refresh', {
+      headers: { 'X-Requested-With': 'worksync', Cookie: `${REFRESH_COOKIE}=${refresh.value}` },
+    });
+    expect(res.status()).toBe(200);
+    await elsewhere.dispose();
+
+    await expireAccessToken(context, me.id);
+    await page.goto(`/o/${org.slug}/dashboard`); // the page refreshes with a key; the old token is revoked
+    await expect(page).toHaveURL(/\/login/);
+    expect((await context.request.get('/api/v1/auth/me')).status()).toBe(401);
+    expect(await auditCount(me.id, 'auth.refresh_token_reuse_detected')).toBe(1);
+    expect((await refreshTokens(me.id)).every((t) => t.revoked)).toBe(true); // the whole family
+  });
+
+  test('two tabs opened together after the access token expired both stay signed in, and nothing is revoked', async ({
+    page,
+    context,
+  }) => {
+    const me = await signUp(context, 'twotabs');
+    const org = await createOrg(me);
+    await page.goto(`/o/${org.slug}/dashboard`);
+    await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+    const second = await context.newPage();
+    await page.goto('about:blank');
+    await expireAccessToken(context, me.id);
+
+    const answers: number[] = [];
+    for (const p of [page, second]) {
+      p.on('response', (res) => {
+        if (res.url().endsWith('/api/v1/auth/refresh')) answers.push(res.status());
       });
-    },
-  );
+    }
+    await Promise.all([
+      page.goto(`/o/${org.slug}/dashboard`),
+      second.goto(`/o/${org.slug}/dashboard`),
+    ]);
+    for (const p of [page, second]) {
+      await expect(p.getByRole('button', { name: 'Account menu' })).toBeVisible();
+    }
+
+    expect(answers.length).toBeGreaterThanOrEqual(1);
+    expect(answers.every((s) => s === 200)).toBe(true); // nobody was refused
+    const tokens = await refreshTokens(me.id);
+    expect(tokens.filter((t) => !t.revoked)).toHaveLength(1); // one live session, not corrupted
+    expect(await auditCount(me.id, 'auth.refresh_token_reuse_detected')).toBe(0);
+    expect((await context.request.get('/api/v1/auth/me')).status()).toBe(200);
+    for (const p of [page, second]) {
+      expect(await p.evaluate((k) => localStorage.getItem(k), RECOVERY_STORAGE)).toBeNull();
+    }
+  });
 
   test('without any session cookie the person is sent to the login page', async ({
     page,

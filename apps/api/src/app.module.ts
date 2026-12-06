@@ -51,7 +51,12 @@ import { NotificationsModule } from './notifications/notifications.module';
             return id;
           },
           // Never write credentials into logs.
-          redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+          redact: [
+            'req.headers.cookie',
+            'req.headers.authorization',
+            'req.headers["x-refresh-recovery-key"]',
+            'res.headers["set-cookie"]',
+          ],
           transport:
             config.get('NODE_ENV', { infer: true }) === 'development'
               ? { target: 'pino-pretty', options: { singleLine: true } }

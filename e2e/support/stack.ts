@@ -33,6 +33,8 @@ export function stackEnv(): Record<string, string> {
     DATABASE_URL: databaseUrl(),
     REDIS_URL: env.REDIS_URL ?? 'redis://localhost:6379',
     JWT_ACCESS_SECRET: env.JWT_ACCESS_SECRET ?? '',
+    REFRESH_RECOVERY_SECRET:
+      env.REFRESH_RECOVERY_SECRET ?? 'e2e-only-refresh-recovery-secret-0123456789',
     API_PORT: String(PORTS.api),
     COLLABORATION_PORT: String(PORTS.collab),
     COLLABORATION_ADDRESS: '127.0.0.1',
