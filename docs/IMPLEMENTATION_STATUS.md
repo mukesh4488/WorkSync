@@ -129,7 +129,7 @@ Nothing in code. Waiting on you for the manual real-GitHub check (`SETUP_GUIDE.m
 - Search is simple "contains" matching (no ranking or full-text index).
 - Subtasks count as tasks in project statistics.
 - No dark mode; single JavaScript bundle with no code splitting (about 1,790 kB, 518 kB gzipped; guarded by a size budget, see Phase 14 findings); logged-out page loads log two expected 401s.
-- **A refresh whose answer is lost signs the person out** (Phase 14 finding 1, decision needed): refresh tokens are replaced on every refresh and a replaced token ends the session, so a tab reloaded or closed at the exact moment of a refresh keeps a dead token. Shown by an expected-failure browser test.
+- **A refresh whose answer is lost signs the person out** (Phase 14 finding 1, decision pending, ADR-035 point 9): refresh tokens are replaced on every refresh and a replaced token ends the session (strict reuse detection is kept on purpose), so a tab reloaded or closed, or a network that drops, at the exact moment of a refresh leaves the browser with a dead token and the person must sign in again; each case also writes one "reuse detected" audit row. No data is lost or exposed. Shown by an expected-failure browser test.
 - npm audit: 3 "high" findings in `effect`, reachable only via the Prisma CLI config loader (dev tooling).
 - No Swagger/OpenAPI docs yet (Phase 16).
 
@@ -199,13 +199,13 @@ Before the fix, round 1 had the one browser failure described next. After the fi
 
 ### Phase 14 findings (decisions needed; none changed without you)
 
-1. **Lost refresh answer signs the person out** (see Known limitations). Options: a short grace window that re-issues for the immediately previous token, or an idempotent replay of the last answer. Both relax a security rule, so I did not change it.
-2. **Unread-notification count issues up to about 104 statements per call** (access checked per notification, bounded by the 100-notification cap). Fix: batch the access checks per type. Not a defect at current scale; the budget is written down in the test.
-3. **One 1.79 MB JavaScript file, no code splitting.** Fix: route-level lazy loading. The guard stops it growing unnoticed.
+1. **Lost refresh answer signs the person out** (see Known limitations; classified: should fix before deployment, small). The grace-window idea was rejected and reuse detection is unchanged. An idempotent refresh (random one-time client key; the new token derived from the old token and that key, so a retry reproduces the same token and any other replay is still theft) is the candidate design, described in ADR-035 point 9. It is **not implemented**; it waits for your approval.
+2. **The unread-notification count checks access once per unread row it reads** (at most 100 rows are read; the number shown stops at 99, "99+"). Measured: about 104 statements per call with 100 task-assignment notifications. Chat-mention notifications need two queries per row, so up to roughly 200 statements; that is estimated from the code, not measured, and the performance test seeds task assignments only. The cost grows with how many unread rows the person has, bounded at 100. Classified: acceptable limitation. A later fix would batch the access checks per type; no change is planned.
+3. **One 1.79 MB JavaScript file (uncompressed; about 515 KiB gzipped), no code splitting.** Classified: acceptable limitation. About a third of it is the document editor. The size guard stops it growing unnoticed; lazy loading is only worth doing if first-load time proves a problem. **Phase 15 must include** compression (gzip and Brotli), long-lived immutable caching for the hashed files and `no-cache` for the HTML page (see `PROJECT_ROADMAP.md`).
 4. **Real MinIO has not been run.** Before release, run the attachment tests with MinIO and `S3_ENDPOINT` set (`SETUP_GUIDE.md` 3b).
 
 Other limits: Chromium only, no visual regression, no accessibility audit, no load testing with time targets, no real GitHub or Anthropic API calls.
 
 ## Next development task
 
-Your review of Phase 14 and your decisions on its findings. Nothing else is started.
+Your decision on the idempotent-refresh design (finding 1). Phase 15 has not been started; its web-serving requirements are recorded in `PROJECT_ROADMAP.md`.

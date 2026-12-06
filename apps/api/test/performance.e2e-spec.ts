@@ -204,10 +204,13 @@ describe('Performance guards (e2e)', () => {
       send: () => w.dev.b.get(org('/notifications/unread-count')),
       maxStatements: 130,
       maxBytes: 2_000,
-      // KNOWN LIMIT (see IMPLEMENTATION_STATUS, Phase 14): the bell's count re-checks access for each of the
-      // newest 100 unread notifications with its own queries (ADR-032), so it costs up to ~100 statements
-      // per call. It is bounded by the cap, never unbounded, so this guard fails if it ever exceeds it.
-      boundedGrowth: 'the 100-notification cap',
+      // KNOWN LIMIT (see IMPLEMENTATION_STATUS, Phase 14): the bell's count re-checks access once per unread
+      // row it reads (the newest 100; the number shown stops at 99, "99+"), with its own queries (ADR-032).
+      // This test seeds task-assignment rows only: with 100 unread that costs about 104 statements per call.
+      // Chat mentions need two queries per row, so about twice as many (estimated from the code, NOT measured
+      // here). The cost is bounded by the 100 rows read, never unbounded; this guard fails if the
+      // task-assignment case ever exceeds its budget.
+      boundedGrowth: 'at most 100 rows are read per call',
     },
     {
       name: 'members',
