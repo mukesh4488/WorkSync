@@ -1,3 +1,4 @@
+import { ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -63,6 +64,36 @@ describe('Attachments (e2e, object storage)', () => {
       .parse(binary);
   const keyOf = async (attachmentId: string) =>
     (await prisma.attachment.findUniqueOrThrow({ where: { id: attachmentId } })).storageKey;
+  /**
+   * Every key that is in the test bucket right now. Against a real MinIO this asks the storage
+   * server itself (the S3 listing API, with the test's own credentials), so it shows what was
+   * really stored; against the in-process double it reads the double's list.
+   */
+  const storedKeys = async (): Promise<string[]> => {
+    if (objectStore.kind === 'fake') return objectStore.fake!.keys('worksync-test-files');
+    const s3 = new S3Client({
+      endpoint: process.env.S3_ENDPOINT,
+      region: process.env.S3_REGION ?? 'us-east-1',
+      forcePathStyle: true,
+      credentials: {
+        accessKeyId: process.env.S3_ACCESS_KEY!,
+        secretAccessKey: process.env.S3_SECRET_KEY!,
+      },
+    });
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const page = await s3.send(
+        new ListObjectsV2Command({
+          Bucket: 'worksync-test-files',
+          ContinuationToken: token,
+        }),
+      );
+      keys.push(...(page.Contents ?? []).map((o) => o.Key!));
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return keys.sort();
+  };
 
   // ============================================================== uploading
   describe('uploading', () => {
@@ -266,16 +297,58 @@ describe('Attachments (e2e, object storage)', () => {
       expect((await upload(w.member, PNG, 'logo.png')).status).toBe(201); // recovers by itself
     });
 
-    withDouble()(
-      'never sends a client-chosen name or another organization into a key',
-      async () => {
-        const res = await upload(w.member, PNG, '../../etc/passwd.png');
-        expect(res.status).toBe(201);
-        const stored = objectStore.fake!.keys('worksync-test-files');
-        expect(stored.length).toBeGreaterThan(0);
-        expect(stored.every((k) => !k.includes('..') && !k.includes('passwd'))).toBe(true);
-      },
-    );
+    // Runs against the real MinIO too: the keys are read back from the storage server's own listing.
+    it('never sends a client-chosen name or another organization into a key', async () => {
+      const res = await upload(w.member, PNG, '../../etc/passwd.png');
+      expect(res.status).toBe(201);
+      const key = await keyOf(res.body.attachment.id);
+      // generated from the organization, the task and a random id: nothing the client typed
+      expect(key).toMatch(
+        new RegExp(
+          `^org/${w.org.id}/task/${taskId}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
+        ),
+      );
+      const stored = await storedKeys();
+      expect(stored).toContain(key);
+      expect(stored.length).toBeGreaterThan(0);
+      expect(stored.every((k) => !k.includes('..') && !k.includes('passwd'))).toBe(true);
+    });
+
+    it('keeps each organization’s files under its own prefix in the storage itself', async () => {
+      const theirProject = await mkProject(
+        w.outsider,
+        w.otherOrg.id,
+        w.otherWorkspace.id,
+        'Globex Files',
+      );
+      const theirTask = await mkTask(w.outsider, w.otherOrg.id, theirProject.id);
+      const mine = await upload(w.member, PNG, 'mine.png');
+      const theirs = await upload(w.outsider, PNG, 'theirs.png', theirTask.id, w.otherOrg.id);
+      expect([mine.status, theirs.status]).toEqual([201, 201]);
+      const myKey = await keyOf(mine.body.attachment.id);
+      const theirKey = await keyOf(theirs.body.attachment.id);
+
+      const myPrefix = `org/${w.org.id}/`;
+      const theirPrefix = `org/${w.otherOrg.id}/`;
+      expect(myKey.startsWith(`${myPrefix}task/${taskId}/`)).toBe(true);
+      expect(theirKey.startsWith(`${theirPrefix}task/${theirTask.id}/`)).toBe(true);
+
+      let listed = await storedKeys();
+      const mineListed = listed.filter((k) => k.startsWith(myPrefix));
+      const theirsListed = listed.filter((k) => k.startsWith(theirPrefix));
+      expect(mineListed).toContain(myKey);
+      expect(mineListed).not.toContain(theirKey);
+      expect(theirsListed).toContain(theirKey);
+      expect(theirsListed).not.toContain(myKey);
+      // every stored object belongs to exactly one organization prefix
+      expect(listed.every((k) => k.startsWith(myPrefix) || k.startsWith(theirPrefix))).toBe(true);
+
+      // deleting my file removes that object from the storage and leaves theirs untouched
+      expect((await w.member.b.delete(`${base()}/${mine.body.attachment.id}`)).status).toBe(204);
+      listed = await storedKeys();
+      expect(listed).not.toContain(myKey);
+      expect(listed).toContain(theirKey);
+    });
   });
 
   // ============================================================== deleting
