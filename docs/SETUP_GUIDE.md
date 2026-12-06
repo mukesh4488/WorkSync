@@ -119,7 +119,7 @@ docker compose up -d
 npm run test:e2e -w @worksync/api -- test/attachments.e2e-spec.ts test/realtime.e2e-spec.ts
 ```
 
-Expect the same tests to pass, with the two "storage is down" tests skipped (they need the stand-in).
+Expect the same tests to pass, with **one** test skipped: "answers 503 and keeps no database row when the storage is down", which needs the stand-in to switch storage off on demand. The key-name and organization-prefix tests run against MinIO too: they read the stored keys back from MinIO's own bucket listing.
 
 **Browser tests (Playwright).** These drive a real Chromium through real user journeys against a complete, separate stack (API, background worker, collaboration server and the built website) on their own ports (4100, 4101, 4173) and their own database `worksync_e2e`, which is recreated on every run. They never touch a development stack or its data. Postgres and Redis must be running, and the project must be built:
 
@@ -129,7 +129,7 @@ npx playwright install chromium   # once; skip it if a Chromium is already insta
 npm run test:browser:built        # or: npm run test:browser (builds first)
 ```
 
-**Everything in one command.** `npm run test:all` runs type-check, lint, format check, build, the unit tests of every workspace, the API end-to-end suites and the browser suite, and stops at the first failure. It needs Postgres, Redis and a Chromium (see above). Real MinIO is **not** part of it (see the attachments paragraph).
+**Everything in one command.** `npm run test:all` runs type-check, lint, format check, build, the unit tests of every workspace, the API end-to-end suites and the browser suite, and stops at the first failure. It needs Postgres, Redis and a Chromium (see above). Real MinIO is **not** part of it (see the attachments paragraph; it was run separately in Phase 15, see `IMPLEMENTATION_STATUS.md`).
 
 **Performance guards (no timing).** `apps/api/test/performance.e2e-spec.ts` counts the database statements of 15 list and detail endpoints with 20 and with 400 rows and fails if the count grows with the data or passes a written budget, and checks the page-size caps. It does not measure seconds, so it cannot flake on a slow machine. `e2e/tests/bundle.spec.ts` fails if the built website grows past its written size budget.
 
@@ -230,6 +230,24 @@ To inspect failures in the database: `SELECT id, type, status, attempts, "lastEr
 
 **Revoking access:** disconnecting in WorkSync revokes the token on GitHub. You can also revoke it yourself on GitHub → Settings → Applications → Authorized OAuth Apps; WorkSync then asks you to reconnect on the next call.
 
+## 3e. Deploying the production stack (Phase 15)
+
+`docker-compose.prod.yml` runs the whole application in containers: **web** (nginx: website, compression, caching, proxy for `/api` and `/collab`), **api**, **worker**, **collab**, a one-shot **migrate** job, and PostgreSQL, Redis and MinIO. Design and limits: `DECISIONS.md` ADR-036.
+
+**One replica only.** Run exactly one `api` and one `collab` container. The rate limiter (ADR-015), live rooms and presence (ADR-025) and document rooms (ADR-026) live in each process's memory; a second replica is not supported. Redis-backed sharing for them is not built.
+
+**What you need:** Docker with Compose v2 on Linux, and a **TLS terminator in front** (a load balancer, Caddy, a cloud load balancer, ...). Logins use `Secure` cookies and the API refuses to start in production with an `http://` `WEB_ORIGIN`, so the public address must be `https://`. The terminator forwards to the web container (host port `8080`, bound to `127.0.0.1` by default) and must send `X-Forwarded-Proto: https` and `X-Forwarded-For`; it must also pass WebSocket upgrades (`Upgrade`/`Connection`) for `/api/v1/socket.io` and `/collab`.
+
+1. **Settings.** `cp .env.production.example .env.production` and replace every `CHANGE_ME` (commands for generating values are in the file). `.env.production` is ignored by git. Set `WEB_ORIGIN` to the public https address and `TRUST_PROXY` to the number of proxies between a browser and the API **counting the web container**: `2` for browser → TLS terminator → web container → API, `1` if browsers reach the web container directly. Never `true`. Wrong values are not harmless: too high lets a client choose its own address (rate-limit bypass, false audit entries), too low makes everyone share one rate limit.
+2. **Build and start.** `docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build --wait`. Expected: every service `healthy` and `migrate` `Exited (0)`. Check: `docker compose --env-file .env.production -f docker-compose.prod.yml ps -a`.
+3. **Updating.** Pull the new code, set a new `WORKSYNC_VERSION`, run the same `up -d --build --wait`. `migrate` applies only new migrations; running it again changes nothing (`docker compose ... run --rm --no-deps migrate` prints "No pending migrations to apply").
+4. **Where data lives.** Named volumes `postgres_data`, `redis_data` (queued jobs, append-only file) and `minio_data` (attachments). Back them up; nothing else holds state. Nothing but the web port is published; to inspect the database use `docker compose ... exec postgres psql -U worksync worksync`.
+5. **Health.** API `GET /api/v1/health` and `/api/v1/health/ready`; collaboration server `GET /health`; worker `GET :4002/health` (database, Redis, queue worker, recent dispatcher activity; 200 or 503); web `GET /healthz`. Containers report these to Docker, which is why `--wait` works. Logs: `docker compose ... logs -f api` (one JSON object per line, with a request id; cookies, tokens and the Authorization header are redacted).
+6. **Checking a deployment** (replace the address): `curl -sI -H 'Accept-Encoding: br' https://your-site/assets/<file>.js` should show `Content-Encoding: br` and `Cache-Control: public, max-age=31536000, immutable`; the same with `gzip`; `curl -sI https://your-site/` and `.../any/page` show `Cache-Control: no-cache`; `curl -sI https://your-site/api/v1/health` shows `Cache-Control: no-store`.
+7. **Try it without a real certificate (verification only).** `infrastructure/docker/verify/docker-compose.tls-front.yml` adds a throw-away self-signed TLS front on `https://localhost:8443` (instructions are in its header). Use `WEB_ORIGIN=https://localhost:8443` and `TRUST_PROXY=2`. The browser journey used for Phase 15 is `e2e/deployed/deployed-stack.spec.ts`: `DEPLOYED_URL=https://localhost:8443 npx playwright test -c e2e/playwright.deployed.config.ts` (it registers new people and leaves its data in the stack, so use a stack you can throw away; it is not part of `npm run test:all`).
+8. **Behind a network that re-signs https** (some corporate or sandbox networks): set `BUILD_CA_BUNDLE=/path/to/ca.crt` in the shell environment while building; unset, it has no effect.
+9. **Not included:** TLS, backups, log shipping, monitoring and alerting, automatic image updates, more than one replica, a dedicated MinIO access key (the API uses MinIO's root credentials).
+
 ## 4. AI setup (optional)
 
 AI summaries and the written explanation of project risks are **off until you add a key**. Everything else in WorkSync works without it, and the risk list itself is measured from your data without any AI.
@@ -249,7 +267,7 @@ If it does not work: a 503 "not configured" means the key is missing in the serv
 
 ## 4b. Environment variables (planned)
 
-All settings live in `.env` (never committed). `.env.example` documents each variable. A full reference table will be added in Phase 16.
+All settings live in `.env` (never committed). `.env.example` documents each variable; the production stack uses `.env.production` (`.env.production.example`, see section 3e). Settings added in Phase 15: `TRUST_PROXY` (how many proxies sit in front of the API; default off), `WORKER_HEALTH_PORT` / `WORKER_HEALTH_ADDRESS` (the worker's health endpoint; port `0` turns it off), `LOG_LEVEL` for the collaboration server. In production the API also refuses an `http://` `WEB_ORIGIN` and `COOKIE_SECURE=false`. A full reference table will be added in Phase 16.
 
 ## 5. Troubleshooting
 

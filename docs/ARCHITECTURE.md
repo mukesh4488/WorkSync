@@ -325,4 +325,14 @@ Web: `apps/web/src/features/ai` (`AiSummaryPanel`, `AiRisksPanel`) on the projec
 
 ## 10. Environments
 
-Local: apps run on the host (`npm run dev`); Postgres, Redis, MinIO run in Docker Compose. Production: all apps containerised; migrations run as a separate step; health endpoints `/health` on each service.
+Local: apps run on the host (`npm run dev`); Postgres, Redis, MinIO run in Docker Compose (`docker-compose.yml`).
+
+Production (Phase 15, ADR-036, `docker-compose.prod.yml`, `infrastructure/docker/`): every app is a container built from one Dockerfile (targets `api`, `worker`, `collab`, `migrate`, `web`), one replica each. The **web** container (nginx) is the only published entrance: it serves the built website with gzip/Brotli and cache headers and proxies `/api/` (REST + Socket.IO) to the API and `/collab` (WebSocket) to the collaboration server; TLS is terminated by something in front of it. PostgreSQL, Redis and MinIO are reachable only from inside the Compose network. A one-shot `migrate` container applies the migrations before the services start.
+
+Health endpoints: API `/api/v1/health` (alive) and `/api/v1/health/ready` (database); collaboration server `/health` (database); worker `:4002/health` (database, Redis, queue worker, recent dispatcher round); web `/healthz`. All services log one JSON object per line to stdout with a `service` field. `TRUST_PROXY` tells the API how many proxies to believe for the client address (rate limit, audit log).
+
+```text
+browser ──https──> TLS terminator ──http──> web (nginx :8080) ──/api/──> api (:4000)
+                                                         └──/collab──> collab (:4001)
+                         worker (:4002 health only)       api, worker, collab, migrate ──> postgres, redis, minio (internal network)
+```
