@@ -1,6 +1,32 @@
 import { z } from 'zod';
 
 /**
+ * How many reverse proxies stand in front of the API (Express "trust proxy"). With the setting
+ * off, the API treats the connection's own address as the client, so behind a proxy every person
+ * would share the proxy's address (one rate limit for everybody, wrong audit addresses). Accepts a
+ * number of hops ("1" = one proxy), "loopback" / "linklocal" / "uniquelocal", or a comma-separated
+ * list of IP addresses and CIDR ranges. "true" is refused on purpose: it would trust any
+ * X-Forwarded-For header, so anyone could pick the address that is rate limited and audited.
+ */
+const PROXY_NAMES = new Set(['loopback', 'linklocal', 'uniquelocal']);
+export function parseTrustProxy(raw: string | undefined): false | number | string {
+  const value = (raw ?? '').trim();
+  if (value === '' || value === 'false') return false;
+  if (/^\d+$/.test(value)) {
+    const hops = Number(value);
+    return hops === 0 ? false : hops;
+  }
+  const entries = value.split(',').map((e) => e.trim());
+  const ok = entries.every((e) => PROXY_NAMES.has(e) || /^[0-9a-fA-F:.]+(\/\d{1,3})?$/.test(e));
+  if (!ok) {
+    throw new Error(
+      'TRUST_PROXY must be a number of proxies, loopback/linklocal/uniquelocal, or a list of IP addresses or CIDR ranges ("true" is not accepted)',
+    );
+  }
+  return entries.join(',');
+}
+
+/**
  * Every environment variable the API needs, validated at startup.
  * If something is missing or unsafe the app refuses to start with a clear message
  * (better than failing mysteriously later).
@@ -27,6 +53,22 @@ export const envSchema = z
       .min(32, 'REFRESH_RECOVERY_SECRET must be at least 32 characters')
       .optional(),
     COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+    /** Port of the background worker's health endpoint (GET /health). 0 switches it off. */
+    WORKER_HEALTH_PORT: z.coerce.number().int().min(0).max(65535).default(4002),
+    /** Address it listens on. Inside a container the health check runs there, so loopback is enough. */
+    WORKER_HEALTH_ADDRESS: z.string().min(1).default('127.0.0.1'),
+    /** Number of reverse proxies in front of the API; see parseTrustProxy. Off by default. */
+    TRUST_PROXY: z
+      .string()
+      .optional()
+      .transform((raw, ctx) => {
+        try {
+          return parseTrustProxy(raw);
+        } catch (error) {
+          ctx.addIssue({ code: 'custom', message: (error as Error).message });
+          return z.NEVER;
+        }
+      }),
 
     // Object storage (S3-compatible: MinIO locally, any S3 in production). All optional: without
     // S3_ENDPOINT the API still runs, and file uploads answer "storage is not configured".
@@ -117,6 +159,21 @@ export const envSchema = z
       }
     }
     if (env.NODE_ENV === 'production') {
+      if (!env.WEB_ORIGIN.startsWith('https://')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['WEB_ORIGIN'],
+          message:
+            'WEB_ORIGIN must be the public https:// address of the site in production (login cookies are Secure-only there)',
+        });
+      }
+      if (env.COOKIE_SECURE === 'false') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['COOKIE_SECURE'],
+          message: 'COOKIE_SECURE=false is not allowed in production (cookies must be https only)',
+        });
+      }
       if (!env.REFRESH_RECOVERY_SECRET || env.REFRESH_RECOVERY_SECRET.startsWith('change-me')) {
         ctx.addIssue({
           code: 'custom',

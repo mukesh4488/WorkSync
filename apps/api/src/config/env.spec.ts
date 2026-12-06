@@ -54,7 +54,7 @@ describe('environment validation', () => {
   });
 
   it('requires a real recovery secret in production, and accepts none elsewhere', () => {
-    const prod = { ...valid, NODE_ENV: 'production' };
+    const prod = { ...valid, NODE_ENV: 'production', WEB_ORIGIN: 'https://worksync.example.com' };
     expect(() => validateEnv(prod)).toThrow(/REFRESH_RECOVERY_SECRET/);
     expect(() =>
       validateEnv({
@@ -79,5 +79,50 @@ describe('environment validation', () => {
         JWT_ACCESS_SECRET: 'change-me-generate-a-random-secret-of-32-plus-chars',
       }),
     ).toThrow(/example value/);
+  });
+  it('requires an https WEB_ORIGIN and secure cookies in production, and allows http elsewhere', () => {
+    const prod = {
+      ...valid,
+      NODE_ENV: 'production',
+      REFRESH_RECOVERY_SECRET: 'x'.repeat(40),
+      WEB_ORIGIN: 'https://worksync.example.com',
+    };
+    expect(validateEnv(prod).WEB_ORIGIN).toBe('https://worksync.example.com');
+    expect(() => validateEnv({ ...prod, WEB_ORIGIN: 'http://worksync.example.com' })).toThrow(
+      /WEB_ORIGIN must be the public https/,
+    );
+    expect(() => validateEnv({ ...prod, WEB_ORIGIN: undefined })).toThrow(/WEB_ORIGIN/);
+    expect(() => validateEnv({ ...prod, COOKIE_SECURE: 'false' })).toThrow(/COOKIE_SECURE/);
+    expect(validateEnv({ ...prod, COOKIE_SECURE: 'true' }).COOKIE_SECURE).toBe('true');
+    // development and tests keep working over plain http
+    expect(validateEnv({ ...valid, WEB_ORIGIN: 'http://localhost:5173' }).WEB_ORIGIN).toBe(
+      'http://localhost:5173',
+    );
+    expect(validateEnv({ ...valid, COOKIE_SECURE: 'false' }).COOKIE_SECURE).toBe('false');
+  });
+});
+
+describe('TRUST_PROXY', () => {
+  it('is off unless set', () => {
+    expect(validateEnv(valid).TRUST_PROXY).toBe(false);
+    expect(validateEnv({ ...valid, TRUST_PROXY: '' }).TRUST_PROXY).toBe(false);
+    expect(validateEnv({ ...valid, TRUST_PROXY: 'false' }).TRUST_PROXY).toBe(false);
+    expect(validateEnv({ ...valid, TRUST_PROXY: '0' }).TRUST_PROXY).toBe(false);
+  });
+
+  it('accepts a number of proxies, named ranges and address lists', () => {
+    expect(validateEnv({ ...valid, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
+    expect(validateEnv({ ...valid, TRUST_PROXY: '2' }).TRUST_PROXY).toBe(2);
+    expect(validateEnv({ ...valid, TRUST_PROXY: 'loopback' }).TRUST_PROXY).toBe('loopback');
+    expect(validateEnv({ ...valid, TRUST_PROXY: '10.0.0.0/8, 172.16.0.5' }).TRUST_PROXY).toBe(
+      '10.0.0.0/8,172.16.0.5',
+    );
+    expect(validateEnv({ ...valid, TRUST_PROXY: 'fd00::/8' }).TRUST_PROXY).toBe('fd00::/8');
+  });
+
+  it('refuses "true" and anything that is not an address, because it would trust forged headers', () => {
+    for (const bad of ['true', 'yes', 'all', '*', 'proxy.example.com', '1;2']) {
+      expect(() => validateEnv({ ...valid, TRUST_PROXY: bad })).toThrow(/TRUST_PROXY/);
+    }
   });
 });

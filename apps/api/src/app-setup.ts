@@ -33,6 +33,13 @@ const rawWebhookBody = (): express.RequestHandler => {
 export function configureApp(app: INestApplication): void {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
 
+  // Behind a reverse proxy the real client address is in X-Forwarded-For; only trust it for the
+  // number of proxies we run (TRUST_PROXY), otherwise anyone could forge it. Off by default.
+  const trustProxy = config.get('TRUST_PROXY', { infer: true });
+  if (trustProxy !== false) {
+    (app.getHttpAdapter().getInstance() as express.Express).set('trust proxy', trustProxy);
+  }
+
   app.setGlobalPrefix('api/v1');
   app.use(helmet()); // secure HTTP headers
   app.use('/api/v1/webhooks', rawWebhookBody());
