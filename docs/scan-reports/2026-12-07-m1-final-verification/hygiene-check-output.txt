@@ -1,0 +1,4 @@
+ok   worksync/api:m1c: no forbidden packages or programs (node_modules 126 MB)
+ok   worksync/worker:m1c: no forbidden packages or programs (node_modules 126 MB)
+ok   worksync/collab:m1c: no forbidden packages or programs (node_modules 126 MB)
+ok   worksync/migrate:m1c: no forbidden packages or programs (node_modules 317 MB)

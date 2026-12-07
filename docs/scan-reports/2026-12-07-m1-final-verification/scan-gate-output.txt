@@ -1,0 +1,5 @@
+worksync/api:m1c: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/worker:m1c: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/collab:m1c: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/migrate:m1c: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/web:m1c: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
