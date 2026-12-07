@@ -267,7 +267,7 @@ If it does not work: a 503 "not configured" means the key is missing in the serv
 
 ## 4b. Environment variables (planned)
 
-All settings live in `.env` (never committed). `.env.example` documents each variable; the production stack uses `.env.production` (`.env.production.example`, see section 3e). Settings added in Phase 15: `TRUST_PROXY` (how many proxies sit in front of the API; default off), `WORKER_HEALTH_PORT` / `WORKER_HEALTH_ADDRESS` (the worker's health endpoint; port `0` turns it off), `LOG_LEVEL` for the collaboration server. In production the API also refuses an `http://` `WEB_ORIGIN` and `COOKIE_SECURE=false`. A full reference table will be added in Phase 16.
+All settings live in `.env` (never committed). `.env.example` documents each variable; the production stack uses `.env.production` (`.env.production.example`, see section 3e). Settings added in Phase 15: `TRUST_PROXY` (how many proxies sit in front of the API; default off), `WORKER_HEALTH_PORT` / `WORKER_HEALTH_ADDRESS` (the worker's health endpoint; port `0` turns it off), `LOG_LEVEL` for the collaboration server. In production the API also refuses an `http://` `WEB_ORIGIN` and `COOKIE_SECURE=false`. A full reference table will be added in Phase 17 (final documentation).
 
 ## 5. Troubleshooting
 

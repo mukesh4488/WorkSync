@@ -4,7 +4,7 @@ Engineering Team Collaboration and Project Intelligence Platform.
 
 A multi-tenant platform combining project management, real-time collaborative documents, team chat, sprints, GitHub integration, workflow automation, analytics and AI insights.
 
-**Status:** Phase 3 complete (backend foundation + frontend shell with working sign-up, sign-in and profile). See [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
+**Status:** Phases 0 to 15 are built, tested and committed locally (the application, its tests and a production Docker Compose stack; nothing is pushed). Phase 16 (operational readiness: backups, data retention, hardening, operational signals, load and failure drills, CI) is in progress; Phase 17 (final documentation, including a full rewrite of this README) is planned. This README is deliberately short until then. For the current state see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md); to run the production stack see section 3e of the [setup guide](docs/SETUP_GUIDE.md).
 
 ## Documentation
 
