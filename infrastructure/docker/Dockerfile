@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 #
 # Production images for WorkSync. One file, one build context (the repository root), five targets:
 #
@@ -9,19 +9,26 @@
 #   web      the website: nginx serving the Vite build and proxying /api and /collab
 #
 # Every runtime image runs as an unprivileged user and holds no secrets (all settings arrive as
-# environment variables when the container starts). The Node images are installed with
-# `npm ci --omit=dev`; npm still brings in the Prisma CLI and TypeScript there because the lock file
-# records them as optional peer dependencies of the Prisma client. They are unused at run time.
-# The migrate image installs the Prisma CLI on purpose.
+# environment variables when the container starts). The Node images (api, worker, collab, migrate)
+# run on a distroless base: no shell, no package manager, no apt or dpkg tools (ADR-039). Their
+# dependencies are installed with `npm ci --omit=dev` and then pruned (prune-node-modules.mjs): npm
+# still installs the Prisma CLI, TypeScript and the website's React and Socket.IO client there
+# (optional peer dependencies and another workspace's packages), none of which runs in those
+# images, and the build fails if one is left. The migrate image installs the Prisma CLI on purpose.
 #
 #   docker build -f infrastructure/docker/Dockerfile --target api -t worksync/api .
 #
-# Base images are pinned by digest so every build starts from the same bytes. To update one,
+# Base images (and the BuildKit Dockerfile frontend on line 1) are pinned by digest so every build starts from the same bytes. To update one,
 # pull the tag, read its digest (`docker image inspect <tag> --format '{{index .RepoDigests 0}}'`)
 # and replace the value below.
+# Build stages only (nothing from these images is shipped except the compiled files and node_modules):
 ARG NODE_SLIM=node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
-# The migrate job needs OpenSSL (Prisma's schema engine); the slim image does not have it.
+# The Prisma CLI's install step detects OpenSSL (for its schema engine), which the slim image lacks.
 ARG NODE_FULL=node:22-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
+# What the Node services (api, worker, collab and the migration job) run on: Google's distroless Node 22
+# image on Debian 13 (the same Node version as the build stages; no shell, no package manager, no
+# apt or dpkg tools; glibc, libstdc++, OpenSSL, CA certificates and the node binary).
+ARG NODE_DISTROLESS=gcr.io/distroless/nodejs22-debian13@sha256:1a4f58226876001beb4167cae60dd69cc8b0517d75f5459ca2072269f54fd3b2
 ARG UBUNTU=ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 
 # ---- build: install everything, compile every workspace -------------------------------------
@@ -63,9 +70,12 @@ RUN --mount=type=secret,id=cabundle,required=false \
     if [ -s /run/secrets/cabundle ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/cabundle SSL_CERT_FILE=/run/secrets/cabundle; fi; \
     npm ci --omit=dev --include-workspace-root=false \
         --workspace=@worksync/api --workspace=@worksync/collaboration
+# Delete what npm installed but the api, worker and collab do not use (see the script's header).
+COPY infrastructure/docker/prune-node-modules.mjs /tmp/prune-node-modules.mjs
+RUN node /tmp/prune-node-modules.mjs /app apps/api apps/collaboration && rm /tmp/prune-node-modules.mjs
 
 # ---- node-runtime: what api, worker and collab share ----------------------------------------
-FROM ${NODE_SLIM} AS node-runtime
+FROM ${NODE_DISTROLESS} AS node-runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=prod-deps --chown=root:root /app/node_modules ./node_modules
@@ -74,9 +84,10 @@ COPY --from=build --chown=root:root /app/packages/shared/package.json ./packages
 COPY --from=build --chown=root:root /app/packages/shared/dist ./packages/shared/dist
 COPY --from=build --chown=root:root /app/packages/database/package.json ./packages/database/package.json
 COPY --from=build --chown=root:root /app/packages/database/dist ./packages/database/dist
-# Files are owned by root and only readable by the unprivileged user: the code cannot be changed
-# from inside the container.
-USER node
+# Files are owned by root and only readable by the unprivileged user (the distroless "nonroot" user,
+# 65532): the code cannot be changed from inside the container. The image's entrypoint is the node
+# binary (/nodejs/bin/node), so CMD below lists only the script; there is no shell and no npm.
+USER 65532:65532
 
 # ---- api ------------------------------------------------------------------------------------
 FROM node-runtime AS api
@@ -84,15 +95,15 @@ COPY --from=build --chown=root:root /app/apps/api/package.json ./apps/api/packag
 COPY --from=build --chown=root:root /app/apps/api/dist ./apps/api/dist
 EXPOSE 4000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
-    CMD ["node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health/ready',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-CMD ["node", "apps/api/dist/main.js"]
+    CMD ["/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health/ready',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+CMD ["apps/api/dist/main.js"]
 
 # ---- worker (the same build as the api, started without a web server) -----------------------
 FROM api AS worker
 EXPOSE 4002
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
-    CMD ["node", "-e", "fetch('http://127.0.0.1:4002/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-CMD ["node", "apps/api/dist/worker.js"]
+    CMD ["/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:4002/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+CMD ["apps/api/dist/worker.js"]
 
 # ---- collab ---------------------------------------------------------------------------------
 FROM node-runtime AS collab
@@ -100,8 +111,8 @@ COPY --from=build --chown=root:root /app/apps/collaboration/package.json ./apps/
 COPY --from=build --chown=root:root /app/apps/collaboration/dist ./apps/collaboration/dist
 EXPOSE 4001
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
-    CMD ["node", "-e", "fetch('http://127.0.0.1:4001/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-CMD ["node", "apps/collaboration/dist/main.js"]
+    CMD ["/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:4001/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+CMD ["apps/collaboration/dist/main.js"]
 
 # ---- migrate: applies the database migrations and exits -------------------------------------
 FROM ${NODE_FULL} AS migrate-deps
@@ -120,17 +131,17 @@ RUN --mount=type=secret,id=cabundle,required=false \
     if [ -s /run/secrets/cabundle ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/cabundle SSL_CERT_FILE=/run/secrets/cabundle; fi; \
     npm ci --include-workspace-root=false --workspace=@worksync/database
 
-FROM ${NODE_FULL} AS migrate
+FROM ${NODE_DISTROLESS} AS migrate
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=migrate-deps /app/node_modules ./node_modules
 COPY packages/database/package.json packages/database/prisma.config.ts ./packages/database/
 COPY packages/database/prisma ./packages/database/prisma
 WORKDIR /app/packages/database
-USER node
+USER 65532:65532
 # DATABASE_URL arrives as an environment variable. `migrate deploy` applies only the migrations
-# that are missing, so running it again changes nothing.
-CMD ["node", "/app/node_modules/prisma/build/index.js", "migrate", "deploy"]
+# that are missing, so running it again changes nothing. (The entrypoint is the node binary.)
+CMD ["/app/node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 # ---- web: nginx with Brotli + gzip, the website, and the reverse proxy ----------------------
 FROM ${UBUNTU} AS web
