@@ -794,9 +794,11 @@ enum PullRequestState {
 }
 
 enum OutboxStatus {
-  PENDING
-  DISPATCHED
-  FAILED
+  PENDING // stored with the change, not yet handed to the queue
+  DISPATCHED // handed to the queue (Redis), not started; also: a failed attempt waiting for its retry
+  PROCESSING // a worker holds the lease and is running the handler
+  COMPLETED // the handler finished successfully
+  FAILED // gave up (all attempts used, or nothing can handle it); needs a person
 }
 
 // One GitHub connection per organization. The access token is stored ENCRYPTED (AES-256-GCM) and
@@ -927,7 +929,13 @@ model OutboxEvent {
   attempts       Int          @default(0)
   lastError      String?
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  /// When it was last handed to the queue, or put back to wait for a retry (ADR-040).
   dispatchedAt   DateTime?    @db.Timestamptz(3)
+  /// The worker that holds the lease while status is PROCESSING (a random id per worker start).
+  lockedBy       String?
+  /// The lease runs out at this time unless the worker renews it; then the work is up for recovery.
+  leaseUntil     DateTime?    @db.Timestamptz(3)
+  completedAt    DateTime?    @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
