@@ -1,0 +1,15 @@
+{"level":30,"time":1796709041816,"service":"backup","pid":1,"backupId":"20261208T055021Z","only":"database","dryRun":false,"msg":"restore started"}
+{"level":30,"time":1796709043616,"service":"backup","pid":1,"backupId":"20261208T055021Z","file":"database.dump.enc","encryptedBytes":177444739,"ms":1800,"msg":"verified"}
+{"level":30,"time":1796709043640,"service":"backup","pid":1,"backupId":"20261208T055021Z","file":"files.tar.enc","encryptedBytes":22593,"ms":23,"msg":"verified"}
+{"level":30,"time":1796709056222,"service":"backup","pid":1,"backupId":"20261208T055021Z","migrations":1,"ms":12550,"msg":"database restored"}
+{"level":30,"time":1796709056222,"service":"backup","pid":1,"backupId":"20261208T055021Z","dryRun":false,"databaseRestored":true,"filesRestored":null,"verifyMs":1885,"databaseMs":12550,"filesMs":0,"totalMs":14467,"msg":"restore complete"}
+{
+  "backupId": "20261208T055021Z",
+  "dryRun": false,
+  "databaseRestored": true,
+  "filesRestored": null,
+  "verifyMs": 1885,
+  "databaseMs": 12550,
+  "filesMs": 0,
+  "totalMs": 14467
+}

@@ -1,0 +1,21 @@
+run 1: Tests:       23 passed, 23 total
+run 2: Tests:       23 passed, 23 total
+run 3: Tests:       23 passed, 23 total
+run 4: Tests:       23 passed, 23 total
+run 5: Tests:       23 passed, 23 total
+run 6: Tests:       23 passed, 23 total
+run 7: Tests:       23 passed, 23 total
+run 8: Tests:       23 passed, 23 total
+run 9: Tests:       23 passed, 23 total
+run 10: Tests:       23 passed, 23 total
+run 11: Tests:       23 passed, 23 total
+run 12: Tests:       23 passed, 23 total
+run 13: Tests:       23 passed, 23 total
+run 14: Tests:       23 passed, 23 total
+run 15: Tests:       23 passed, 23 total
+run 16: Tests:       23 passed, 23 total
+run 17: Tests:       23 passed, 23 total
+run 18: Tests:       23 passed, 23 total
+run 19: Tests:       23 passed, 23 total
+run 20: Tests:       23 passed, 23 total
+pattern=outbox-recovery iterations=20 pass=20 fail=0

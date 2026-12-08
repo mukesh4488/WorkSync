@@ -1,0 +1,44 @@
+13:01:01 bringing up the production stack (images tag m3)
+api Up 11 seconds (healthy)
+collab Up 14 seconds (healthy)
+minio Up 22 seconds (healthy)
+postgres Up 22 seconds (healthy)
+redis Up 21 seconds (healthy)
+web Up 5 seconds (healthy)
+worker Up 11 seconds (healthy)
+13:01:26 A: normal operation, worker running: 3 tasks, 3 assignments, 3 GitHub deliveries
+  states {"COMPLETED / redis:completed":12,"PENDING / redis:absent":6} queue {"waiting":0,"delayed":0,"active":0,"completed":12,"failed":0}
+  states {"COMPLETED / redis:completed":18} queue {"waiting":0,"delayed":0,"active":0,"completed":18,"failed":0}
+appendonly yes 
+appendfsync everysec 
+13:02:34 B: worker stopped, 3 more of each, handed to Redis (no worker), then 'docker compose restart redis'
+{"dispatched":12}
+  states {"COMPLETED / redis:completed":18,"DISPATCHED / redis:waiting":12} queue {"waiting":12,"delayed":0,"active":0,"completed":18,"failed":0}
+  redis keys before: 37
+  redis keys after restart: 36
+  states {"COMPLETED / redis:completed":18,"DISPATCHED / redis:waiting":12} queue {"waiting":12,"delayed":0,"active":0,"completed":18,"failed":0}
+13:02:50 B: worker started again
+  states {"COMPLETED / redis:completed":20,"PROCESSING / redis:active":2,"DISPATCHED / redis:active":3,"PROCESSING / redis:completed":1,"DISPATCHED / redis:waiting":4} queue {"waiting":4,"delayed":0,"active":5,"completed":21,"failed":0}
+  states {"COMPLETED / redis:completed":36} queue {"waiting":0,"delayed":0,"active":0,"completed":36,"failed":0}
+13:03:59 C: worker stopped, 3 more of each, handed to Redis, then Redis stopped, its data volume DELETED, started empty
+{"dispatched":12}
+  states {"COMPLETED / redis:completed":36,"DISPATCHED / redis:waiting":12} queue {"waiting":12,"delayed":0,"active":0,"completed":36,"failed":0}
+  states {"COMPLETED / redis:absent":36,"DISPATCHED / redis:absent":12} queue {"waiting":0,"delayed":0,"active":0,"completed":0,"failed":0}
+13:04:17 D: 3 more of each handed to the (empty) Redis, then 'docker compose kill -s KILL redis' at once
+{"dispatched":12}
+  states {"COMPLETED / redis:absent":36,"DISPATCHED / redis:absent":12,"DISPATCHED / redis:waiting":12} queue {"waiting":12,"delayed":0,"active":0,"completed":0,"failed":0}
+13:04:28 worker started: the recovery of the work Redis lost runs by itself (first round at start, then every minute; messages become eligible 10 minutes after their hand-over)
+  states {"COMPLETED / redis:absent":36,"DISPATCHED / redis:absent":12,"COMPLETED / redis:completed":3,"PROCESSING / redis:completed":3,"PROCESSING / redis:active":2,"DISPATCHED / redis:completed":1,"DISPATCHED / redis:active":3} queue {"waiting":0,"delayed":0,"active":5,"completed":7,"failed":0}
+  states {"COMPLETED / redis:absent":36,"DISPATCHED / redis:absent":12,"COMPLETED / redis:completed":18} queue {"waiting":0,"delayed":0,"active":0,"completed":18,"failed":0}
+  states {"COMPLETED / redis:absent":36,"DISPATCHED / redis:absent":12,"COMPLETED / redis:completed":18} queue {"waiting":0,"delayed":0,"active":0,"completed":18,"failed":0}
+  states {"COMPLETED / redis:absent":36,"DISPATCHED / redis:absent":12,"COMPLETED / redis:completed":18} queue {"waiting":0,"delayed":0,"active":0,"completed":18,"failed":0}
+  states {"COMPLETED / redis:absent":36,"DISPATCHED / redis:absent":12,"COMPLETED / redis:completed":18} queue {"waiting":0,"delayed":0,"active":0,"completed":18,"failed":0}
+  states {"COMPLETED / redis:absent":36,"DISPATCHED / redis:absent":12,"COMPLETED / redis:completed":18} queue {"waiting":0,"delayed":0,"active":0,"completed":18,"failed":0}
+  states {"COMPLETED / redis:absent":36,"DISPATCHED / redis:absent":12,"COMPLETED / redis:completed":18} queue {"waiting":0,"delayed":0,"active":0,"completed":18,"failed":0}
+  states {"COMPLETED / redis:absent":36,"DISPATCHED / redis:absent":12,"COMPLETED / redis:completed":18} queue {"waiting":0,"delayed":0,"active":0,"completed":18,"failed":0}
+  states {"COMPLETED / redis:absent":36,"DISPATCHED / redis:absent":12,"COMPLETED / redis:completed":18} queue {"waiting":0,"delayed":0,"active":0,"completed":18,"failed":0}
+  states {"COMPLETED / redis:absent":36,"DISPATCHED / redis:absent":12,"COMPLETED / redis:completed":18} queue {"waiting":0,"delayed":0,"active":0,"completed":18,"failed":0}
+  states {"COMPLETED / redis:absent":36,"COMPLETED / redis:completed":36} queue {"waiting":0,"delayed":0,"active":0,"completed":36,"failed":0}
+13:15:15 recovery took 647 s from worker start
+13:15:15 no deadlock text in the worker log
+  deadlock lines in postgres log: 0

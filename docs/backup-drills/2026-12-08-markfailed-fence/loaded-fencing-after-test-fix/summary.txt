@@ -1,0 +1,8 @@
+script: /tmp/claude-0/-home-user-WorkSync/99f4dbdd-d261-508f-b084-d77cea99a3da/scratchpad/loaded-fencing-v2.sh; pattern=outbox-fencing; iterations=6; load=6 busy loops; stops at first failure
+run 1: start=03:37:41 end=03:39:52 exit=0 Tests:       15 passed, 15 total
+run 2: start=03:39:52 end=03:42:01 exit=0 Tests:       15 passed, 15 total
+run 3: start=03:42:01 end=03:44:06 exit=0 Tests:       15 passed, 15 total
+run 4: start=03:44:06 end=03:46:12 exit=0 Tests:       15 passed, 15 total
+run 5: start=03:46:12 end=03:48:17 exit=0 Tests:       15 passed, 15 total
+run 6: start=03:48:17 end=03:50:23 exit=0 Tests:       15 passed, 15 total
+completed pass=6 fail=0

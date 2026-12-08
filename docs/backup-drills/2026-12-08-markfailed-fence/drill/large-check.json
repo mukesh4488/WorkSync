@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "plaintextMiB": 200,
+  "encryptedBytes": 209719245,
+  "storedBytes": 209719245,
+  "sha256Match": true,
+  "uploadSeconds": 2.84,
+  "downloadDecryptSeconds": 2.023,
+  "peakRssMiB": 144,
+  "note": "compare peakRssMiB with plaintextMiB: the stream is never held in memory"
+}

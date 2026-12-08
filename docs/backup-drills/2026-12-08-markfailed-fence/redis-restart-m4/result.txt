@@ -1,0 +1,23 @@
+B  restart: 12 messages DISPATCHED and queued before; 12 still in Redis after the restart (states: waiting)
+PASS  B: before the restart every message was DISPATCHED and waiting in Redis
+PASS  B: all queued jobs survived a normal Redis restart (append-only file)
+C  data loss: 12 messages queued; 12 absent from Redis afterwards; completed A/B jobs' Redis records after the loss: 0
+PASS  C: before the loss every message was DISPATCHED and waiting in Redis
+PASS  C: after deleting the data volume every queued job is gone from Redis
+PASS  C: the database still says DISPATCHED (no state lost)
+D  kill -9: 12 messages handed over just before the kill; 12 survived in Redis, 0 lost
+PASS  D: every one of them is DISPATCHED in the database
+PASS  final: every outbox row is COMPLETED (84 rows; not completed: none)
+PASS  final: no row is PROCESSING (stuck) or FAILED
+PASS  final: no row still holds a lease
+PASS  A: the messages completed before any restart have the same attempts and completion time at the end (not run again)
+PASS  B: the messages completed after the restart have the same attempts and completion time at the end (not run again)
+PASS  every message was started exactly once overall (attempts: {"1":84})
+PASS  tasks created: 12 (expected 12)
+PASS  notifications (task assigned): 12 (expected exactly 12, one per assignment)
+PASS  GitHub events: {"PROCESSED":12} (expected all 12 PROCESSED, none RECEIVED)
+PASS  pull-request links: 12 (expected 12, one per delivery)
+PASS  workflow executions: {"SUCCEEDED":12} (expected 12 SUCCEEDED, one per task)
+PASS  automation comments: 12 (expected 12, one per execution)
+recovery: 12 messages had lost their Redis job; all completed
+ALL CHECKS PASSED

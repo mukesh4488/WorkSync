@@ -1,0 +1,6 @@
+
+> @worksync/api@0.1.0 test:e2e
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox-multiworker
+
+(node:20743) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)

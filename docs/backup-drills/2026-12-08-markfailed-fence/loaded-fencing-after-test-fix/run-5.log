@@ -1,0 +1,12 @@
+
+> @worksync/api@0.1.0 test:e2e
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox-fencing
+
+(node:8543) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:8543) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+Test Suites: 1 passed, 1 total
+Tests:       15 passed, 15 total
+Snapshots:   0 total
+Time:        115.849 s, estimated 117 s
+Ran all test suites matching outbox-fencing.

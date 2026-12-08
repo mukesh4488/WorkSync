@@ -1,0 +1,48 @@
+######## upstream (postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d)
+-- ready: /run/postgresql:5432 - accepting connections
+-- init logs (script lines): /docker-entrypoint-initdb.d/10-a.sql;/docker-entrypoint-initdb.d/20-b.sh;/docker-entrypoint-initdb.d/30-c.sql.gz;
+-- init results:
+   init_sql: sql script ran as app|
+   init_sh: postgres|/var/lib/postgresql|70|
+   init_gz: 1|
+-- command-line args honoured (max_connections): 57
+-- checksums (initdb args): on
+-- password file honoured (password auth over TCP): 1
+-- PID 1: postgres -c max_connections=57 -c log_line_prefix=%p  
+-- PID 1 ids: Uid:	70	70	70	70 Gid:	70	70	70	70 Groups:	70  CapEff:	0000000000000000 NoNewPrivs:	0 
+-- PID 1 environment (HOME USER LOGNAME PGDATA): HOME=/var/lib/postgresql PGDATA=/var/lib/postgresql/data 
+-- PID 1 umask: Umask:	0077
+-- PGDATA owner/mode: postgres:postgres 700; entries not owned by postgres: 0
+-- postgres processes' users: 6 postgres-owned, 0 root-owned postgres processes
+-- user writes: ok
+-- docker stop: exit 0, 162 ms; log: received fast shutdown request;database system is shut down;received fast shutdown request;database system is shut down;
+-- restart on the same volume: rows=2; init scripts run again: 3
+-- SIGTERM via kill: exit 0
+-- SIGQUIT (immediate shutdown) reaches PostgreSQL: 1
+-- non-postgres command is run as given (id): root
+-- entrypoint run as the postgres user already (no privilege drop needed): postgres
+-- docker-entrypoint.sh sha256: 48647812e68165e2943abe82a1a7cb8364d6e9f8b6b6aefc179868b66a327c46
+######## worksync (worksync/postgres:m3)
+-- ready: /run/postgresql:5432 - accepting connections
+-- init logs (script lines): /docker-entrypoint-initdb.d/10-a.sql;/docker-entrypoint-initdb.d/20-b.sh;/docker-entrypoint-initdb.d/30-c.sql.gz;
+-- init results:
+   init_sql: sql script ran as app|
+   init_sh: postgres|/var/lib/postgresql|70|
+   init_gz: 1|
+-- command-line args honoured (max_connections): 57
+-- checksums (initdb args): on
+-- password file honoured (password auth over TCP): 1
+-- PID 1: postgres -c max_connections=57 -c log_line_prefix=%p  
+-- PID 1 ids: Uid:	70	70	70	70 Gid:	70	70	70	70 Groups:	70 70  CapEff:	0000000000000000 NoNewPrivs:	0 
+-- PID 1 environment (HOME USER LOGNAME PGDATA): HOME=/var/lib/postgresql PGDATA=/var/lib/postgresql/data 
+-- PID 1 umask: Umask:	0077
+-- PGDATA owner/mode: postgres:postgres 700; entries not owned by postgres: 0
+-- postgres processes' users: 6 postgres-owned, 0 root-owned postgres processes
+-- user writes: ok
+-- docker stop: exit 0, 203 ms; log: received fast shutdown request;database system is shut down;received fast shutdown request;database system is shut down;
+-- restart on the same volume: rows=2; init scripts run again: 3
+-- SIGTERM via kill: exit 0
+-- SIGQUIT (immediate shutdown) reaches PostgreSQL: 1
+-- non-postgres command is run as given (id): root
+-- entrypoint run as the postgres user already (no privilege drop needed): postgres
+-- docker-entrypoint.sh sha256: 48647812e68165e2943abe82a1a7cb8364d6e9f8b6b6aefc179868b66a327c46

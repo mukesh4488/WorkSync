@@ -1,0 +1,61 @@
+
+> @worksync/api@0.1.0 test:e2e
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox|queue|worker
+
+(node:5031) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:5031) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+[31m[Nest] 5031  - [39m12/07/2026, 3:26:57 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511d-7dad-752f-af10-b122f9d141f2 failed for good: always broken[39m
+[31m[Nest] 5031  - [39m12/07/2026, 3:27:08 PM [31m  ERROR[39m [38;5;3m[OutboxDispatcher] [39m[31mOutbox message 01a2511d-ac4d-70af-9952-c95518e82c87 (test.event) gave up[39m
+(node:5031) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:5031) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+[31m[Nest] 5031  - [39m12/07/2026, 3:27:40 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a2511e-26ce-7179-9f59-40e56133e828: temporary[39m
+[31m[Nest] 5031  - [39m12/07/2026, 3:27:41 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a2511e-2a8d-757c-8abb-6b95a035a84a: permanent[39m
+[31m[Nest] 5031  - [39m12/07/2026, 3:27:41 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a2511e-2a8d-757c-8abb-6b95a035a84a: permanent[39m
+[31m[Nest] 5031  - [39m12/07/2026, 3:27:41 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a2511e-2a8d-757c-8abb-6b95a035a84a: permanent[39m
+[31m[Nest] 5031  - [39m12/07/2026, 3:27:41 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511e-2aaa-710d-af10-c484d7e4bd00 failed for good: Could not queue 1 workflow(s): 01a2511e-2a8d-757c-8abb-6b95a035a84a (permanent)[39m
+[31m[Nest] 5031  - [39m12/07/2026, 3:27:42 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511e-2e61-7539-8032-fd583b5cea2b failed for good: Not a valid task event[39m
+[31m[Nest] 5031  - [39m12/07/2026, 3:27:48 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511e-472d-70ad-9d9a-d14af624bfcb failed for good: always broken[39m
+[31m[Nest] 5031  - [39m12/07/2026, 3:27:48 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511e-482d-7422-97cf-b0dc5ef498f0 failed for good: No handler for "nobody.handles.this"[39m
+[31m[Nest] 5031  - [39m12/07/2026, 3:27:49 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511e-48a6-727d-b875-2ba379c09723 failed for good: bad one[39m
+[31m[Nest] 5031  - [39m12/07/2026, 3:27:49 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511e-4999-74a8-9b11-201e24441697 failed for good: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx[39m
+[31m[Nest] 5031  - [39m12/07/2026, 3:27:50 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511e-4cea-74be-8ed2-bd64fa2e8de3 failed for good: again[39m
+FAIL test/queue.e2e-spec.ts (6.824 s)
+  ● Outbox and background worker (e2e, real Redis) › hands a stored message to the queue and runs its handler once
+
+    expect(received).toMatchObject(expected)
+
+    - Expected  - 1
+    + Received  + 1
+
+      Object {
+        "attempts": 1,
+        "lastError": null,
+    -   "status": "COMPLETED",
+    +   "status": "PROCESSING",
+      }
+
+      85 |     });
+      86 |     const after = await row(e.id);
+    > 87 |     expect(after).toMatchObject({ status: 'COMPLETED', attempts: 1, lastError: null });
+         |                   ^
+      88 |     expect(after.dispatchedAt).not.toBeNull();
+      89 |   });
+      90 |
+
+      at Object.<anonymous> (queue.e2e-spec.ts:87:19)
+
+(node:5031) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+
+Test Suites: 1 failed, 7 passed, 8 total
+Tests:       1 failed, 75 passed, 76 total
+Snapshots:   0 total
+Time:        200.188 s, estimated 203 s
+Ran all test suites matching outbox|queue|worker.
+npm error Lifecycle script `test:e2e` failed with error:
+npm error code 1
+npm error path /home/user/WorkSync/apps/api
+npm error workspace @worksync/api@0.1.0
+npm error location /home/user/WorkSync/apps/api
+npm error command failed
+npm error command sh -c node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand 'outbox|queue|worker'

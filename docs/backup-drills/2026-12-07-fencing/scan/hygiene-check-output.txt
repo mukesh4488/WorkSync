@@ -1,0 +1,6 @@
+ok   worksync/api:m4: no forbidden packages or programs (node_modules 126 MB)
+ok   worksync/worker:m4: no forbidden packages or programs (node_modules 126 MB)
+ok   worksync/collab:m4: no forbidden packages or programs (node_modules 126 MB)
+exit=0
+ok   worksync/migrate:m4: no forbidden packages or programs (node_modules 317 MB)
+exit=0

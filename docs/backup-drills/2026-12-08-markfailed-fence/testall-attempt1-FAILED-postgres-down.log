@@ -1,0 +1,127 @@
+start 05:28:08
+
+> worksync@0.1.0 test:all
+> npm run typecheck && npm run lint && npm run format:check && npm run build && npm test && npm run test:e2e && npm run test:browser:built
+
+
+> worksync@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.json && tsc --noEmit -p e2e/tsconfig.json && tsc --noEmit -p apps/api/tsconfig.json && tsc --noEmit -p apps/web/tsconfig.json && tsc --noEmit -p apps/collaboration/tsconfig.json && tsc --noEmit -p apps/backup/tsconfig.json
+
+
+> worksync@0.1.0 lint
+> eslint .
+
+
+> worksync@0.1.0 format:check
+> prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+> worksync@0.1.0 build
+> npm run build:packages && npm run build -w @worksync/api && npm run build -w @worksync/web && npm run build -w @worksync/collaboration && npm run build -w @worksync/backup
+
+
+> worksync@0.1.0 build:packages
+> npm run build -w @worksync/shared -w @worksync/database
+
+
+> @worksync/shared@0.1.0 build
+> tsc -p tsconfig.json
+
+
+> @worksync/database@0.1.0 build
+> prisma generate && tsc -p tsconfig.json
+
+◇ injected env (1) from ../../.env
+Loaded Prisma config from prisma.config.ts.
+
+Prisma schema loaded from prisma/schema.prisma.
+
+✔ Generated Prisma Client (7.10.1) to ./src/generated in 422ms
+
+
+> @worksync/api@0.1.0 build
+> nest build
+
+
+> @worksync/web@0.1.0 build
+> tsc --noEmit -p tsconfig.json && vite build
+
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 3016 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                0.60 kB │ gzip:   0.37 kB
+dist/assets/inter-vietnamese-wght-normal-CBcvBZtf.woff2       10.25 kB
+dist/assets/inter-greek-ext-wght-normal-DlzME5K_.woff2        11.23 kB
+dist/assets/inter-cyrillic-wght-normal-DqGufNeO.woff2         18.74 kB
+dist/assets/inter-greek-wght-normal-CkhJZR-_.woff2            18.99 kB
+dist/assets/inter-cyrillic-ext-wght-normal-BOeWTOD4.woff2     25.96 kB
+dist/assets/inter-latin-wght-normal-Dx4kXJAl.woff2            48.25 kB
+dist/assets/inter-latin-ext-wght-normal-DO1Apj_S.woff2        85.06 kB
+dist/assets/index-DJAmYP3e.css                                78.46 kB │ gzip:  13.99 kB
+dist/assets/index-CuUiDvOO.js                              1,835.99 kB │ gzip: 535.41 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.57s
+
+> @worksync/collaboration@0.1.0 build
+> tsc -p tsconfig.build.json
+
+
+> @worksync/backup@0.1.0 build
+> tsc -p tsconfig.build.json
+
+
+> worksync@0.1.0 test
+> npm run test -w @worksync/api && npm run test -w @worksync/web && npm run test -w @worksync/collaboration && npm run test -w @worksync/backup
+
+
+> @worksync/api@0.1.0 test
+> jest --config jest.config.js
+
+[33m[Nest] 724  - [39m12/08/2026, 5:30:20 AM [33m   WARN[39m [38;5;3m[QueueConnection] [39m[33mRedis connection error: connect ECONNREFUSED 127.0.0.1:1[39m
+
+Test Suites: 30 passed, 30 total
+Tests:       306 passed, 306 total
+Snapshots:   0 total
+Time:        8.059 s, estimated 9 s
+Ran all test suites.
+
+> @worksync/web@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /home/user/WorkSync/apps/web
+
+
+ Test Files  30 passed (30)
+      Tests  341 passed (341)
+   Start at  05:30:21
+   Duration  19.13s (environment 39%, tests 38%, import 15%, setup 5%, transform 3%)
+
+Environment  jsdom was created 30 times · 20.79s total, 39% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+
+> @worksync/collaboration@0.1.0 test
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.config.js --runInBand
+
+Error: connect ECONNREFUSED 127.0.0.1:5432
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1638:16)
+npm error Lifecycle script `test` failed with error:
+npm error code 1
+npm error path /home/user/WorkSync/apps/collaboration
+npm error workspace @worksync/collaboration@0.1.0
+npm error location /home/user/WorkSync/apps/collaboration
+npm error command failed
+npm error command sh -c node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.config.js --runInBand
+exit=1
+end 05:30:43

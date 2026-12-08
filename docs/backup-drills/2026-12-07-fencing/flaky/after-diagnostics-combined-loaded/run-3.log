@@ -1,0 +1,17 @@
+
+> @worksync/api@0.1.0 test:e2e
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox|queue|worker
+
+(node:5805) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[31m[Nest] 5805  - [39m12/07/2026, 3:28:16 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511e-b4e5-712c-8a40-96a4c0e01496 failed for good: always broken[39m
+[31m[Nest] 5805  - [39m12/07/2026, 3:28:16 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511e-b5c9-7378-b42e-7587a25884cb failed for good: No handler for "nobody.handles.this"[39m
+[31m[Nest] 5805  - [39m12/07/2026, 3:28:17 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511e-b601-7199-9078-6d7221a009b4 failed for good: bad one[39m
+[31m[Nest] 5805  - [39m12/07/2026, 3:28:17 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511e-b6e6-71ed-8212-dcab1e43e78e failed for good: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx[39m
+[31m[Nest] 5805  - [39m12/07/2026, 3:28:18 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2511e-ba1c-73bf-b09f-d7d1d18d1f97 failed for good: again[39m
+(node:5805) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+[31m[Nest] 5805  - [39m12/07/2026, 3:30:35 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a25120-d2fa-7059-8484-4d9240e91255 failed for good: always broken[39m
+[31m[Nest] 5805  - [39m12/07/2026, 3:30:47 PM [31m  ERROR[39m [38;5;3m[OutboxDispatcher] [39m[31mOutbox message 01a25121-01c6-71ca-916d-427fbb2a3aed (test.event) gave up[39m
+(node:5805) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:5805) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+[31m[Nest] 5805  - [39m12/07/2026, 3:31:20 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a25121-8259-71df-9af7-dc18807fd057: temporary[39m

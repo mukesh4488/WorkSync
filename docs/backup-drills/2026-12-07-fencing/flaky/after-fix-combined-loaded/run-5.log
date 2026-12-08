@@ -1,0 +1,29 @@
+
+> @worksync/api@0.1.0 test:e2e
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox|queue|worker
+
+(node:31962) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31962) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+[31m[Nest] 31962  - [39m12/07/2026, 3:03:24 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a25107-ef76-7498-958d-4291b9b5aba0 failed for good: always broken[39m
+[31m[Nest] 31962  - [39m12/07/2026, 3:03:37 PM [31m  ERROR[39m [38;5;3m[OutboxDispatcher] [39m[31mOutbox message 01a25108-22bd-761f-96fe-282ee38b8830 (test.event) gave up[39m
+(node:31962) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:31962) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+[31m[Nest] 31962  - [39m12/07/2026, 3:04:09 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a25108-a10b-71d1-ba5d-5e376332d804: temporary[39m
+[31m[Nest] 31962  - [39m12/07/2026, 3:04:10 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a25108-a4d5-775a-8602-0d3e9a5b9c2a: permanent[39m
+[31m[Nest] 31962  - [39m12/07/2026, 3:04:10 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a25108-a4d5-775a-8602-0d3e9a5b9c2a: permanent[39m
+[31m[Nest] 31962  - [39m12/07/2026, 3:04:11 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a25108-a4d5-775a-8602-0d3e9a5b9c2a: permanent[39m
+[31m[Nest] 31962  - [39m12/07/2026, 3:04:11 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a25108-a505-7489-9227-fde2ed716543 failed for good: Could not queue 1 workflow(s): 01a25108-a4d5-775a-8602-0d3e9a5b9c2a (permanent)[39m
+[31m[Nest] 31962  - [39m12/07/2026, 3:04:11 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a25108-a916-7262-b201-55064c51d60d failed for good: Not a valid task event[39m
+[31m[Nest] 31962  - [39m12/07/2026, 3:04:18 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a25108-c35a-724e-96aa-e5067812d3b6 failed for good: always broken[39m
+[31m[Nest] 31962  - [39m12/07/2026, 3:04:18 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a25108-c431-7464-9430-4b09b81a36b1 failed for good: No handler for "nobody.handles.this"[39m
+[31m[Nest] 31962  - [39m12/07/2026, 3:04:18 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a25108-c472-75fe-95af-a7a36c10e9eb failed for good: bad one[39m
+[31m[Nest] 31962  - [39m12/07/2026, 3:04:19 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a25108-c54e-756e-ae98-af1683452c33 failed for good: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx[39m
+[31m[Nest] 31962  - [39m12/07/2026, 3:04:20 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a25108-c926-70da-81e9-6c356f7b53d7 failed for good: again[39m
+(node:31962) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+
+Test Suites: 8 passed, 8 total
+Tests:       76 passed, 76 total
+Snapshots:   0 total
+Time:        213.34 s, estimated 215 s
+Ran all test suites matching outbox|queue|worker.

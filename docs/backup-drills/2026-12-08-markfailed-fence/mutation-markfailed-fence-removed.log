@@ -1,0 +1,126 @@
+start 2026-12-08 03:07:39 UTC (dist markFailed WITHOUT the fence; the other 3 fences intact)
+> @worksync/api@0.1.0 test:e2e
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox-fencing -t failure path
+(node:3205) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3205) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+FAIL test/outbox-fencing.e2e-spec.ts (199.913 s)
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › failure path: a stale worker cannot mark the event FAILED while another worker owns the message and is still working
+    timed out waiting for /MARKFAILED_ERR 01a2539f-1b93-708a-a42e-b54227e625c3 LeaseLostError/
+    --- worker output (tail) ---
+    96699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"QueueModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"AppModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"AnalyticsModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"AuthModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"UsersModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"AiModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"NotificationsModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"SprintsModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"ProjectsModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"ChatModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"DocumentsModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"OrganizationsModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"TasksModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"WorkflowsModule dependencies initialized"}
+    {"level":30,"time":1796699267088,"service":"worker","pid":3279,"context":"InstanceLoader","msg":"GitHubModule dependencies initialized"}
+    {"level":40,"time":1796699267088,"service":"worker","pid":3279,"context":"StorageService","msg":"S3_ENDPOINT is not set: file attachments are disabled."}
+    {"level":30,"time":1796699267095,"service":"worker","pid":3279,"msg":"WorkSync worker is running"}
+    GATED_MARKFAILED 01a2539f-1b93-708a-a42e-b54227e625c3 3
+    RELEASED_MARKFAILED 01a2539f-1b93-708a-a42e-b54227e625c3
+    {"level":40,"time":1796699269238,"service":"worker","pid":3279,"context":"OutboxWorker","msg":"Queue error: could not renew lock for job 01a2539f-1b93-708a-a42e-b54227e625c3"}
+    {"level":40,"time":1796699269238,"service":"worker","pid":3279,"context":"OutboxWorker","msg":"Lease of outbox message 01a2539f-1b93-708a-a42e-b54227e625c3 is no longer ours"}
+    MARKFAILED_DONE 01a2539f-1b93-708a-a42e-b54227e625c3
+    {"level":40,"time":1796699269250,"service":"worker","pid":3279,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a2539f-1b93-708a-a42e-b54227e625c3. moveToDelayed"}
+      80 |       await until(() => (m = this.text.match(re)) !== null, ms, String(re));
+      81 |     } catch (e) {
+    > 82 |       throw new Error(
+         |             ^
+      83 |         `${(e as Error).message}\n--- worker output (tail) ---\n${this.text.slice(-3000)}`,
+      84 |       );
+      85 |     }
+      at RealWorker.waitFor (outbox-fencing.e2e-spec.ts:82:13)
+      at Object.<anonymous> (outbox-fencing.e2e-spec.ts:674:5)
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › failure path: a stale worker cannot mark the event FAILED after another worker completed the message (guards strippe
+    timed out waiting for /MARKFAILED_ERR 01a253a0-13aa-7702-88f4-a5489b951ed8 LeaseLostError/
+    --- worker output (tail) ---
+    96699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"QueueModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"AppModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"AnalyticsModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"AuthModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"UsersModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"AiModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"NotificationsModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"SprintsModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"ProjectsModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"ChatModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"DocumentsModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"OrganizationsModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"TasksModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"WorkflowsModule dependencies initialized"}
+    {"level":30,"time":1796699330640,"service":"worker","pid":3307,"context":"InstanceLoader","msg":"GitHubModule dependencies initialized"}
+    {"level":40,"time":1796699330640,"service":"worker","pid":3307,"context":"StorageService","msg":"S3_ENDPOINT is not set: file attachments are disabled."}
+    {"level":30,"time":1796699330644,"service":"worker","pid":3307,"msg":"WorkSync worker is running"}
+    GATED_MARKFAILED 01a253a0-13aa-7702-88f4-a5489b951ed8 3
+    RELEASED_MARKFAILED 01a253a0-13aa-7702-88f4-a5489b951ed8
+    {"level":40,"time":1796699335869,"service":"worker","pid":3307,"context":"OutboxWorker","msg":"Queue error: could not renew lock for job 01a253a0-13aa-7702-88f4-a5489b951ed8"}
+    {"level":40,"time":1796699335870,"service":"worker","pid":3307,"context":"OutboxWorker","msg":"Lease of outbox message 01a253a0-13aa-7702-88f4-a5489b951ed8 is no longer ours"}
+    MARKFAILED_DONE 01a253a0-13aa-7702-88f4-a5489b951ed8
+    {"level":40,"time":1796699335882,"service":"worker","pid":3307,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a253a0-13aa-7702-88f4-a5489b951ed8. moveToDelayed"}
+      80 |       await until(() => (m = this.text.match(re)) !== null, ms, String(re));
+      81 |     } catch (e) {
+    > 82 |       throw new Error(
+         |             ^
+      83 |         `${(e as Error).message}\n--- worker output (tail) ---\n${this.text.slice(-3000)}`,
+      84 |       );
+      85 |     }
+      at RealWorker.waitFor (outbox-fencing.e2e-spec.ts:82:13)
+      at outbox-fencing.e2e-spec.ts:733:7
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › failure path: a stale worker cannot mark the event FAILED after another worker completed the message (guards strippe
+    timed out waiting for /MARKFAILED_ERR 01a253a1-17b6-73ba-bddd-f74fd8b6bd98 LeaseLostError/
+    --- worker output (tail) ---
+    96699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"QueueModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"AppModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"AnalyticsModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"AuthModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"UsersModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"AiModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"NotificationsModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"SprintsModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"ProjectsModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"ChatModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"DocumentsModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"OrganizationsModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"TasksModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"WorkflowsModule dependencies initialized"}
+    {"level":30,"time":1796699397153,"service":"worker","pid":3330,"context":"InstanceLoader","msg":"GitHubModule dependencies initialized"}
+    {"level":40,"time":1796699397153,"service":"worker","pid":3330,"context":"StorageService","msg":"S3_ENDPOINT is not set: file attachments are disabled."}
+    {"level":30,"time":1796699397158,"service":"worker","pid":3330,"msg":"WorkSync worker is running"}
+    GATED_MARKFAILED 01a253a1-17b6-73ba-bddd-f74fd8b6bd98 3
+    RELEASED_MARKFAILED 01a253a1-17b6-73ba-bddd-f74fd8b6bd98
+    {"level":40,"time":1796699402345,"service":"worker","pid":3330,"context":"OutboxWorker","msg":"Queue error: could not renew lock for job 01a253a1-17b6-73ba-bddd-f74fd8b6bd98"}
+    {"level":40,"time":1796699402345,"service":"worker","pid":3330,"context":"OutboxWorker","msg":"Lease of outbox message 01a253a1-17b6-73ba-bddd-f74fd8b6bd98 is no longer ours"}
+    MARKFAILED_DONE 01a253a1-17b6-73ba-bddd-f74fd8b6bd98
+    {"level":40,"time":1796699402357,"service":"worker","pid":3330,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a253a1-17b6-73ba-bddd-f74fd8b6bd98. moveToDelayed"}
+      80 |       await until(() => (m = this.text.match(re)) !== null, ms, String(re));
+      81 |     } catch (e) {
+    > 82 |       throw new Error(
+         |             ^
+      83 |         `${(e as Error).message}\n--- worker output (tail) ---\n${this.text.slice(-3000)}`,
+      84 |       );
+      85 |     }
+      at RealWorker.waitFor (outbox-fencing.e2e-spec.ts:82:13)
+      at outbox-fencing.e2e-spec.ts:733:7
+Test Suites: 1 failed, 1 total
+Tests:       3 failed, 11 skipped, 1 passed, 15 total
+Snapshots:   0 total
+Time:        199.963 s
+Ran all test suites matching outbox-fencing with tests matching "failure path".
+npm error Lifecycle script `test:e2e` failed with error:
+npm error code 1
+npm error path /home/user/WorkSync/apps/api
+npm error workspace @worksync/api@0.1.0
+npm error location /home/user/WorkSync/apps/api
+npm error command failed
+npm error command sh -c node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox-fencing -t 'failure path'
+exit=1
+end 03:11:03

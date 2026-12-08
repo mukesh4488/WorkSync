@@ -1,0 +1,7 @@
+run 1: Tests:       15 passed, 15 total
+run 2: Tests:       1 failed, 14 passed, 15 total
+run 3: Tests:       15 passed, 15 total
+run 4: Tests:       15 passed, 15 total
+run 5: Tests:       15 passed, 15 total
+run 6: Tests:       15 passed, 15 total
+pattern=outbox-fencing iterations=6 pass=5 fail=1

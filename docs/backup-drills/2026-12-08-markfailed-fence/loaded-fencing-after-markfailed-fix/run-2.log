@@ -1,0 +1,37 @@
+
+> @worksync/api@0.1.0 test:e2e
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox-fencing
+
+(node:4808) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:4808) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+FAIL test/outbox-fencing.e2e-spec.ts (118.436 s)
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › failure path: the current owner that reaches the retry limit still marks the event FAILED
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "injected processing failure"
+    Received: null
+
+      761 |     expect(a!.out()).not.toMatch(new RegExp(`MARKFAILED_ERR ${id}`));
+      762 |     // the message is recorded as failed too (the worker's own rule), and nothing was linked
+    > 763 |     expect((await rowNow(id)).lastError).toBe('injected processing failure');
+          |                                          ^
+      764 |     expect(await prisma.taskGitHubLink.count()).toBe(0);
+      765 |   }, 120_000);
+      766 | });
+
+      at Object.<anonymous> (outbox-fencing.e2e-spec.ts:763:42)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 14 passed, 15 total
+Snapshots:   0 total
+Time:        118.533 s
+Ran all test suites matching outbox-fencing.
+npm error Lifecycle script `test:e2e` failed with error:
+npm error code 1
+npm error path /home/user/WorkSync/apps/api
+npm error workspace @worksync/api@0.1.0
+npm error location /home/user/WorkSync/apps/api
+npm error command failed
+npm error command sh -c node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox-fencing

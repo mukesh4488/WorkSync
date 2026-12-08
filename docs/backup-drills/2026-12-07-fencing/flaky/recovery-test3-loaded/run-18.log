@@ -1,0 +1,14 @@
+
+> @worksync/api@0.1.0 test:e2e
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox-recovery
+
+(node:3718) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[31m[Nest] 3718  - [39m12/07/2026, 3:19:04 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a25116-43fe-7247-8397-b47f04ff8a52 failed for good: always broken[39m
+[31m[Nest] 3718  - [39m12/07/2026, 3:19:16 PM [31m  ERROR[39m [38;5;3m[OutboxDispatcher] [39m[31mOutbox message 01a25116-75cf-772f-bcd1-054ddbe1407f (test.event) gave up[39m
+(node:3718) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+Test Suites: 1 passed, 1 total
+Tests:       23 passed, 23 total
+Snapshots:   0 total
+Time:        25.213 s
+Ran all test suites matching outbox-recovery.

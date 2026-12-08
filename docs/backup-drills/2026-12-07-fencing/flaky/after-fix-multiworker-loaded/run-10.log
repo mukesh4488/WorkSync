@@ -1,0 +1,16 @@
+
+> @worksync/api@0.1.0 test:e2e
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox-multiworker
+
+(node:28411) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  console.info
+    claim race: wins per process {"r0":1,"r2":149}
+
+      at Object.<anonymous> (outbox-multiworker.e2e-spec.ts:211:15)
+
+Test Suites: 1 passed, 1 total
+Tests:       6 passed, 6 total
+Snapshots:   0 total
+Time:        45.563 s, estimated 46 s
+Ran all test suites matching outbox-multiworker.

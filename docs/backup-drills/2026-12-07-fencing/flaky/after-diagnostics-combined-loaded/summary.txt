@@ -1,0 +1,3 @@
+run 1: Tests:       76 passed, 76 total
+run 2: Tests:       1 failed, 75 passed, 76 total
+STOPPED by me after the failure in run 2 (test race in queue.e2e-spec.ts, fixed afterwards); later run logs, if any, are partial and count as neither pass nor fail

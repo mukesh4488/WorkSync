@@ -1,0 +1,29 @@
+{"level":30,"time":1796659392018,"service":"backup","pid":1,"backupId":"20261207T160312Z","database":"postgres:5432/worksync","destination":"http://wsm2-offsite:9000/worksync-backups","msg":"backup started"}
+{"level":30,"time":1796659392314,"service":"backup","pid":1,"backupId":"20261207T160312Z","file":"database.dump.enc","encryptedBytes":163899,"ms":188,"msg":"uploaded"}
+{"level":30,"time":1796659392346,"service":"backup","pid":1,"backupId":"20261207T160312Z","file":"files.tar.enc","encryptedBytes":22593,"ms":31,"msg":"uploaded"}
+{"level":30,"time":1796659392360,"service":"backup","pid":1,"backupId":"20261207T160312Z","files":2,"msg":"read back and verified"}
+{"level":30,"time":1796659392368,"service":"backup","pid":1,"backupId":"20261207T160312Z","objects":2,"encryptedBytes":186492,"migrations":15,"seconds":0,"msg":"backup complete"}
+{
+  "backupId": "20261207T160312Z",
+  "objects": 2,
+  "artifacts": [
+    {
+      "name": "database.dump.enc",
+      "role": "database",
+      "bytes": 163899,
+      "sha256": "be1aa19d9c9c10d479302ca819446c85f9c1b0681d9e57a44b6d58ec677313d8",
+      "plaintextBytes": 163834,
+      "plaintextSha256": "863282dcd0abf9d2015ec7df220adece70c87c33bd54d905c18a13b1f3fe026d",
+      "encryption": "aes-256-gcm-chunked-v1"
+    },
+    {
+      "name": "files.tar.enc",
+      "role": "files",
+      "bytes": 22593,
+      "sha256": "8960e40f368f74068d61c4009458e5fcef7237129be858c5b7c412749a622843",
+      "plaintextBytes": 22528,
+      "plaintextSha256": "b404d114dc5887c657b3b94b732542485dae3c9665395621cca70b39e0e2d051",
+      "encryption": "aes-256-gcm-chunked-v1"
+    }
+  ]
+}

@@ -1,0 +1,270 @@
+=== no offsite destination configured: refuses to run
+expected exit 2, got 2
+ Container wsm2src-minio-1 Running 
+ Container wsm2src-postgres-1 Running 
+ Container wsm2src-postgres-1 Waiting 
+ Container wsm2src-minio-1 Waiting 
+ Container wsm2src-minio-1 Healthy 
+ Container wsm2src-postgres-1 Healthy 
+ Container wsm2src-backup-run-62ad38fd704a Creating 
+ Container wsm2src-backup-run-62ad38fd704a Created 
+{"level":50,"time":1796708909631,"service":"backup","pid":1,"kind":"ConfigError","msg":"no offsite backup destination is configured (BACKUP_S3_ENDPOINT is not set): refusing to run, a backup that stays next to the data is not a backup"}
+
+=== destination is the stack's own production MinIO: refused
+expected exit 3, got 3
+ Container wsm2src-postgres-1 Running 
+ Container wsm2src-minio-1 Running 
+ Container wsm2src-minio-1 Waiting 
+ Container wsm2src-postgres-1 Waiting 
+ Container wsm2src-postgres-1 Healthy 
+ Container wsm2src-minio-1 Healthy 
+ Container wsm2src-backup-run-9eb090b75515 Creating 
+ Container wsm2src-backup-run-9eb090b75515 Created 
+{"level":50,"time":1796708910621,"service":"backup","pid":1,"kind":"SafetyError","msg":"the backup destination (http://minio:9000) is the same storage service as the application's file storage: it must be a different, offsite service"}
+
+=== encryption key missing: refuses to run
+expected exit 2, got 2
+ Container wsm2src-postgres-1 Running 
+ Container wsm2src-minio-1 Running 
+ Container wsm2src-postgres-1 Waiting 
+ Container wsm2src-minio-1 Waiting 
+ Container wsm2src-minio-1 Healthy 
+ Container wsm2src-postgres-1 Healthy 
+ Container wsm2src-backup-run-63d7bc1756d7 Creating 
+ Container wsm2src-backup-run-63d7bc1756d7 Created 
+{"level":50,"time":1796708911571,"service":"backup","pid":1,"kind":"ConfigError","msg":"BACKUP_ENCRYPTION_KEY is not set"}
+
+=== encryption key too short: refuses to run
+expected exit 2, got 2
+ Container wsm2src-postgres-1 Running 
+ Container wsm2src-minio-1 Running 
+ Container wsm2src-postgres-1 Waiting 
+ Container wsm2src-minio-1 Waiting 
+ Container wsm2src-postgres-1 Healthy 
+ Container wsm2src-minio-1 Healthy 
+ Container wsm2src-backup-run-d03ab0769e14 Creating 
+ Container wsm2src-backup-run-d03ab0769e14 Created 
+{"level":50,"time":1796708912555,"service":"backup","pid":1,"kind":"ConfigError","msg":"BACKUP_ENCRYPTION_KEY must decode to at least 32 bytes (openssl rand -base64 32)"}
+
+=== offsite storage is down: the backup fails, loudly
+expected exit 1, got 1
+ Container wsm2src-postgres-1 Running 
+ Container wsm2src-minio-1 Running 
+ Container wsm2src-postgres-1 Waiting 
+ Container wsm2src-minio-1 Waiting 
+ Container wsm2src-minio-1 Healthy 
+ Container wsm2src-postgres-1 Healthy 
+ Container wsm2src-backup-run-348a88d96b51 Creating 
+ Container wsm2src-backup-run-348a88d96b51 Created 
+{"level":30,"time":1796708914648,"service":"backup","pid":1,"backupId":"20261208T054834Z","database":"postgres:5432/worksync","destination":"http://wsm2-offsite:9000/worksync-backups","msg":"backup started"}
+{"level":50,"time":1796708914714,"service":"backup","pid":1,"kind":"Error","msg":"cannot reach http://wsm2-offsite:9000/worksync-backups: getaddrinfo ENOTFOUND wsm2-offsite"}
+
+=== verify with another encryption key: detected as a different key
+expected exit 1, got 1
+ Container wsm2src-minio-1 Running 
+ Container wsm2src-postgres-1 Running 
+ Container wsm2src-postgres-1 Waiting 
+ Container wsm2src-minio-1 Waiting 
+ Container wsm2src-minio-1 Healthy 
+ Container wsm2src-postgres-1 Healthy 
+ Container wsm2src-backup-run-3a125225dada Creating 
+ Container wsm2src-backup-run-3a125225dada Created 
+{"level":50,"time":1796708918040,"service":"backup","pid":1,"kind":"IntegrityError","msg":"there is no complete backup (newest unusable one: 20261208T054822Z: this backup was made with a different encryption key (key id \"drill1\"); the key in use does not match)"}
+
+=== restore into the live database (holds data): refused
+expected exit 3, got 3
+ Container wsm2src-minio-1 Running 
+ Container wsm2src-postgres-1 Running 
+ Container wsm2src-minio-1 Waiting 
+ Container wsm2src-postgres-1 Waiting 
+ Container wsm2src-postgres-1 Healthy 
+ Container wsm2src-minio-1 Healthy 
+ Container wsm2src-backup-run-f689042fcd64 Creating 
+ Container wsm2src-backup-run-f689042fcd64 Created 
+{"level":30,"time":1796708919029,"service":"backup","pid":1,"backupId":"20261208T054822Z","only":"all","dryRun":false,"msg":"restore started"}
+{"level":30,"time":1796708919042,"service":"backup","pid":1,"backupId":"20261208T054822Z","file":"database.dump.enc","encryptedBytes":163784,"ms":13,"msg":"verified"}
+{"level":30,"time":1796708919055,"service":"backup","pid":1,"backupId":"20261208T054822Z","file":"files.tar.enc","encryptedBytes":22593,"ms":12,"msg":"verified"}
+{"level":50,"time":1796708919081,"service":"backup","pid":1,"kind":"SafetyError","msg":"the target database (postgres:5432/worksync) already holds data: restore into an empty database, or pass --allow-non-empty to replace it"}
+
+=== restore with --allow-non-empty into the live database: still refused without --replace-live-data
+expected exit 3, got 3
+ Container wsm2src-postgres-1 Running 
+ Container wsm2src-minio-1 Running 
+ Container wsm2src-minio-1 Waiting 
+ Container wsm2src-postgres-1 Waiting 
+ Container wsm2src-minio-1 Healthy 
+ Container wsm2src-postgres-1 Healthy 
+ Container wsm2src-backup-run-0cf4c4ac6ebd Creating 
+ Container wsm2src-backup-run-0cf4c4ac6ebd Created 
+{"level":30,"time":1796708919991,"service":"backup","pid":1,"backupId":"20261208T054822Z","only":"all","dryRun":false,"msg":"restore started"}
+{"level":30,"time":1796708920002,"service":"backup","pid":1,"backupId":"20261208T054822Z","file":"database.dump.enc","encryptedBytes":163784,"ms":10,"msg":"verified"}
+{"level":30,"time":1796708920006,"service":"backup","pid":1,"backupId":"20261208T054822Z","file":"files.tar.enc","encryptedBytes":22593,"ms":4,"msg":"verified"}
+{"level":50,"time":1796708920027,"service":"backup","pid":1,"kind":"SafetyError","msg":"the target is the live application database and it holds data: stop the application first and pass --replace-live-data as well"}
+
+=== restore with no target named: refused (the target is never guessed)
+expected exit 2, got 2
+ Container wsm2src-postgres-1 Running 
+ Container wsm2src-minio-1 Running 
+ Container wsm2src-postgres-1 Waiting 
+ Container wsm2src-minio-1 Waiting 
+ Container wsm2src-minio-1 Healthy 
+ Container wsm2src-postgres-1 Healthy 
+ Container wsm2src-backup-run-e7aae93424e7 Creating 
+ Container wsm2src-backup-run-e7aae93424e7 Created 
+{"level":50,"time":1796708920970,"service":"backup","pid":1,"kind":"ConfigError","msg":"RESTORE_DATABASE_URL is not set"}
+
+=== one flipped bit in the database dump: verify refuses it
+expected exit 1, got 1
+ Container wsm2src-minio-1 Running 
+ Container wsm2src-postgres-1 Running 
+ Container wsm2src-postgres-1 Waiting 
+ Container wsm2src-minio-1 Waiting 
+ Container wsm2src-minio-1 Healthy 
+ Container wsm2src-postgres-1 Healthy 
+ Container wsm2src-backup-run-902c83773060 Creating 
+ Container wsm2src-backup-run-902c83773060 Created 
+{"level":50,"time":1796708940017,"service":"backup","pid":1,"kind":"IntegrityError","msg":"backup data failed authentication in frame 0 (damaged, forged, or made with another key)"}
+
+=== one flipped bit in the database dump: restore (latest) refuses it before touching the target
+expected exit 1, got 1
+ Container wsm2rst-minio-1 Running 
+ Container wsm2rst-postgres-1 Running 
+ Container wsm2rst-minio-1 Waiting 
+ Container wsm2rst-postgres-1 Waiting 
+ Container wsm2rst-postgres-1 Healthy 
+ Container wsm2rst-minio-1 Healthy 
+ Container wsm2rst-backup-run-ee5e7724b327 Creating 
+ Container wsm2rst-backup-run-ee5e7724b327 Created 
+{"level":30,"time":1796708940883,"service":"backup","pid":1,"backupId":"20261208T054844Z","only":"all","dryRun":false,"msg":"restore started"}
+{"level":50,"time":1796708940897,"service":"backup","pid":1,"kind":"IntegrityError","msg":"backup data failed authentication in frame 0 (damaged, forged, or made with another key)"}
+
+=== file archive truncated: verify refuses it
+expected exit 1, got 1
+ Container wsm2src-postgres-1 Running 
+ Container wsm2src-minio-1 Running 
+ Container wsm2src-minio-1 Waiting 
+ Container wsm2src-postgres-1 Waiting 
+ Container wsm2src-minio-1 Healthy 
+ Container wsm2src-postgres-1 Healthy 
+ Container wsm2src-backup-run-62591471fa62 Creating 
+ Container wsm2src-backup-run-62591471fa62 Created 
+{"level":30,"time":1796708944072,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"database.dump.enc","encryptedBytes":163784,"ms":11,"msg":"verified"}
+{"level":50,"time":1796708944079,"service":"backup","pid":1,"kind":"IntegrityError","msg":"backup file is truncated or has trailing data (no valid last frame)"}
+
+=== after repair, verify passes again
+expected exit 0, got 0
+ Container wsm2src-postgres-1 Running 
+ Container wsm2src-minio-1 Running 
+ Container wsm2src-minio-1 Waiting 
+ Container wsm2src-postgres-1 Waiting 
+ Container wsm2src-postgres-1 Healthy 
+ Container wsm2src-minio-1 Healthy 
+ Container wsm2src-backup-run-d89821af83d3 Creating 
+ Container wsm2src-backup-run-d89821af83d3 Created 
+{"level":30,"time":1796708946079,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"database.dump.enc","encryptedBytes":163784,"ms":14,"msg":"verified"}
+{"level":30,"time":1796708946086,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"files.tar.enc","encryptedBytes":22593,"ms":7,"msg":"verified"}
+{
+  "backupId": "20261208T054844Z",
+  "verified": true,
+  "files": [
+    "database.dump.enc",
+    "files.tar.enc"
+  ]
+}
+
+=== restore --dry-run
+expected exit 0, got 0
+ Container wsm2rst-postgres-1 Running 
+ Container wsm2rst-minio-1 Running 
+ Container wsm2rst-postgres-1 Waiting 
+ Container wsm2rst-minio-1 Waiting 
+ Container wsm2rst-minio-1 Healthy 
+ Container wsm2rst-postgres-1 Healthy 
+ Container wsm2rst-backup-run-d12609d56693 Creating 
+ Container wsm2rst-backup-run-d12609d56693 Created 
+{"level":30,"time":1796708946911,"service":"backup","pid":1,"backupId":"20261208T054844Z","only":"all","dryRun":true,"msg":"restore started"}
+{"level":30,"time":1796708946922,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"database.dump.enc","encryptedBytes":163784,"ms":11,"msg":"verified"}
+{"level":30,"time":1796708946928,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"files.tar.enc","encryptedBytes":22593,"ms":6,"msg":"verified"}
+{"level":30,"time":1796708946965,"service":"backup","pid":1,"backupId":"20261208T054844Z","msg":"dry run: backup verified and target accepted, nothing was restored"}
+{
+  "backupId": "20261208T054844Z",
+  "dryRun": true,
+  "databaseRestored": false,
+  "filesRestored": null,
+  "verifyMs": 84,
+  "databaseMs": 0,
+  "filesMs": 0,
+  "totalMs": 121
+}
+
+=== restoring files again onto a non-empty bucket needs --allow-non-empty
+expected exit 3, got 3
+ Container wsm2rst-postgres-1 Running 
+ Container wsm2rst-minio-1 Running 
+ Container wsm2rst-postgres-1 Waiting 
+ Container wsm2rst-minio-1 Waiting 
+ Container wsm2rst-postgres-1 Healthy 
+ Container wsm2rst-minio-1 Healthy 
+ Container wsm2rst-backup-run-bdba23fe1165 Creating 
+ Container wsm2rst-backup-run-bdba23fe1165 Created 
+{"level":30,"time":1796708981236,"service":"backup","pid":1,"backupId":"20261208T054844Z","only":"files","dryRun":false,"msg":"restore started"}
+{"level":30,"time":1796708981247,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"database.dump.enc","encryptedBytes":163784,"ms":11,"msg":"verified"}
+{"level":30,"time":1796708981254,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"files.tar.enc","encryptedBytes":22593,"ms":7,"msg":"verified"}
+{"level":50,"time":1796708981267,"service":"backup","pid":1,"kind":"SafetyError","msg":"the target bucket (http://minio:9000/worksync-files) already holds files: restore into an empty bucket, or pass --allow-non-empty (files are added or overwritten, none are deleted)"}
+
+=== --allow-non-empty alone is not enough on the stack's own (live) bucket
+expected exit 3, got 3
+ Container wsm2rst-minio-1 Running 
+ Container wsm2rst-postgres-1 Running 
+ Container wsm2rst-minio-1 Waiting 
+ Container wsm2rst-postgres-1 Waiting 
+ Container wsm2rst-postgres-1 Healthy 
+ Container wsm2rst-minio-1 Healthy 
+ Container wsm2rst-backup-run-1bd06758d6b4 Creating 
+ Container wsm2rst-backup-run-1bd06758d6b4 Created 
+{"level":30,"time":1796708982314,"service":"backup","pid":1,"backupId":"20261208T054844Z","only":"files","dryRun":false,"msg":"restore started"}
+{"level":30,"time":1796708982327,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"database.dump.enc","encryptedBytes":163784,"ms":13,"msg":"verified"}
+{"level":30,"time":1796708982334,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"files.tar.enc","encryptedBytes":22593,"ms":7,"msg":"verified"}
+{"level":50,"time":1796708982351,"service":"backup","pid":1,"kind":"SafetyError","msg":"the target is the live application bucket and it holds files: stop the application first and pass --replace-live-data as well"}
+
+=== restore --only files --allow-non-empty --replace-live-data (idempotent)
+expected exit 0, got 0
+ Container wsm2rst-minio-1 Running 
+ Container wsm2rst-postgres-1 Running 
+ Container wsm2rst-postgres-1 Waiting 
+ Container wsm2rst-minio-1 Waiting 
+ Container wsm2rst-minio-1 Healthy 
+ Container wsm2rst-postgres-1 Healthy 
+ Container wsm2rst-backup-run-211bdb4af2f8 Creating 
+ Container wsm2rst-backup-run-211bdb4af2f8 Created 
+{"level":30,"time":1796708983355,"service":"backup","pid":1,"backupId":"20261208T054844Z","only":"files","dryRun":false,"msg":"restore started"}
+{"level":30,"time":1796708983366,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"database.dump.enc","encryptedBytes":163784,"ms":11,"msg":"verified"}
+{"level":30,"time":1796708983372,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"files.tar.enc","encryptedBytes":22593,"ms":6,"msg":"verified"}
+{"level":30,"time":1796708983402,"service":"backup","pid":1,"backupId":"20261208T054844Z","objects":2,"ms":20,"msg":"files restored"}
+{"level":30,"time":1796708983402,"service":"backup","pid":1,"backupId":"20261208T054844Z","dryRun":false,"databaseRestored":false,"filesRestored":2,"verifyMs":82,"databaseMs":0,"filesMs":20,"totalMs":112,"msg":"restore complete"}
+{
+  "backupId": "20261208T054844Z",
+  "dryRun": false,
+  "databaseRestored": false,
+  "filesRestored": 2,
+  "verifyMs": 82,
+  "databaseMs": 0,
+  "filesMs": 20,
+  "totalMs": 112
+}
+
+=== restoring the database again onto a non-empty database is refused
+expected exit 3, got 3
+ Container wsm2rst-postgres-1 Running 
+ Container wsm2rst-minio-1 Running 
+ Container wsm2rst-postgres-1 Waiting 
+ Container wsm2rst-minio-1 Waiting 
+ Container wsm2rst-postgres-1 Healthy 
+ Container wsm2rst-minio-1 Healthy 
+ Container wsm2rst-backup-run-5b04f80e199d Creating 
+ Container wsm2rst-backup-run-5b04f80e199d Created 
+{"level":30,"time":1796708984402,"service":"backup","pid":1,"backupId":"20261208T054844Z","only":"database","dryRun":false,"msg":"restore started"}
+{"level":30,"time":1796708984413,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"database.dump.enc","encryptedBytes":163784,"ms":11,"msg":"verified"}
+{"level":30,"time":1796708984420,"service":"backup","pid":1,"backupId":"20261208T054844Z","file":"files.tar.enc","encryptedBytes":22593,"ms":7,"msg":"verified"}
+{"level":50,"time":1796708984445,"service":"backup","pid":1,"kind":"SafetyError","msg":"the target database (postgres:5432/worksync) already holds data: restore into an empty database, or pass --allow-non-empty to replace it"}
+

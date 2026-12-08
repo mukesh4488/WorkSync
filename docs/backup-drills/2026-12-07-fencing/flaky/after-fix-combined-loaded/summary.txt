@@ -1,0 +1,7 @@
+run 1: Tests:       76 passed, 76 total
+run 2: Tests:       76 passed, 76 total
+run 3: Tests:       1 failed, 75 passed, 76 total
+run 4: Tests:       76 passed, 76 total
+run 5: Tests:       76 passed, 76 total
+run 6: Tests:       76 passed, 76 total
+pattern=outbox|queue|worker iterations=6 pass=5 fail=1

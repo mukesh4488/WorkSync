@@ -1,0 +1,4 @@
+run 1: Tests:       6 passed, 6 total
+run 2: Tests:       1 failed, 5 passed, 6 total
+run 3: INTERRUPTED by me (loop stopped to fix the test); run-3.log is partial and counts as neither pass nor fail
+result of the loop before the fix: run 1 passed, run 2 FAILED (claims not shared: {"r0":150}), run 3 interrupted

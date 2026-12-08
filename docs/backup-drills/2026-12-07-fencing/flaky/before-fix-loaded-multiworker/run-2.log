@@ -1,0 +1,33 @@
+
+> @worksync/api@0.1.0 test:e2e
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox-multiworker
+
+(node:20348) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+FAIL test/outbox-multiworker.e2e-spec.ts (42.137 s)
+  ● Outbox with several worker processes (e2e, real PostgreSQL and Redis) › simultaneous claims › three processes race for the same 150 messages: exactly one wins each; a live lease cannot be taken; an expired one is taken by exactly one
+
+    claims not shared: {"r0":150}
+
+      208 |       // really shared (the numbers are in the error, so a failure shows who won how many)
+      209 |       if (Object.keys(share).length < 2)
+    > 210 |         throw new Error(`claims not shared: ${JSON.stringify(share)}`);
+          |               ^
+      211 |       let rows = await allRows();
+      212 |       expect(rows.every((r) => r.status === 'PROCESSING' && r.attempts === 1)).toBe(true);
+      213 |       for (const r of rows) {
+
+      at Object.<anonymous> (outbox-multiworker.e2e-spec.ts:210:15)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 5 passed, 6 total
+Snapshots:   0 total
+Time:        42.26 s, estimated 54 s
+Ran all test suites matching outbox-multiworker.
+npm error Lifecycle script `test:e2e` failed with error:
+npm error code 1
+npm error path /home/user/WorkSync/apps/api
+npm error workspace @worksync/api@0.1.0
+npm error location /home/user/WorkSync/apps/api
+npm error command failed
+npm error command sh -c node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox-multiworker

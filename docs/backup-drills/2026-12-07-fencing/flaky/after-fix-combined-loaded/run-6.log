@@ -1,0 +1,29 @@
+
+> @worksync/api@0.1.0 test:e2e
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox|queue|worker
+
+(node:349) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:349) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+[31m[Nest] 349  - [39m12/07/2026, 3:07:07 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2510b-5535-709a-84db-0d00b1f06456 failed for good: always broken[39m
+[31m[Nest] 349  - [39m12/07/2026, 3:07:19 PM [31m  ERROR[39m [38;5;3m[OutboxDispatcher] [39m[31mOutbox message 01a2510b-863f-74ad-b892-3d82277baed5 (test.event) gave up[39m
+(node:349) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:349) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+[31m[Nest] 349  - [39m12/07/2026, 3:07:53 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a2510c-08e2-741d-90fa-7823c584a540: temporary[39m
+[31m[Nest] 349  - [39m12/07/2026, 3:07:53 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a2510c-0ca3-743c-ab1c-2872719aa5b3: permanent[39m
+[31m[Nest] 349  - [39m12/07/2026, 3:07:54 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a2510c-0ca3-743c-ab1c-2872719aa5b3: permanent[39m
+[31m[Nest] 349  - [39m12/07/2026, 3:07:54 PM [31m  ERROR[39m [38;5;3m[WorkflowEngine] [39m[31mCould not queue workflow 01a2510c-0ca3-743c-ab1c-2872719aa5b3: permanent[39m
+[31m[Nest] 349  - [39m12/07/2026, 3:07:54 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2510c-0cce-741b-94cc-1accb463ef00 failed for good: Could not queue 1 workflow(s): 01a2510c-0ca3-743c-ab1c-2872719aa5b3 (permanent)[39m
+[31m[Nest] 349  - [39m12/07/2026, 3:07:54 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2510c-1094-7708-9945-6ed0919b3479 failed for good: Not a valid task event[39m
+[31m[Nest] 349  - [39m12/07/2026, 3:08:02 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2510c-2ba1-7795-8956-af96b3dd389a failed for good: always broken[39m
+[31m[Nest] 349  - [39m12/07/2026, 3:08:02 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2510c-2c85-7048-b508-4515a69c83a4 failed for good: No handler for "nobody.handles.this"[39m
+[31m[Nest] 349  - [39m12/07/2026, 3:08:02 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2510c-2cd2-70ff-b12f-b6b69b256f0a failed for good: bad one[39m
+[31m[Nest] 349  - [39m12/07/2026, 3:08:02 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2510c-2da2-7192-82f2-1b48dc0fe5f2 failed for good: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx[39m
+[31m[Nest] 349  - [39m12/07/2026, 3:08:04 PM [31m  ERROR[39m [38;5;3m[OutboxWorker] [39m[31mOutbox message 01a2510c-31c5-75ac-9a93-5cf69adba56a failed for good: again[39m
+(node:349) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+
+Test Suites: 8 passed, 8 total
+Tests:       76 passed, 76 total
+Snapshots:   0 total
+Time:        211.16 s, estimated 214 s
+Ran all test suites matching outbox|queue|worker.

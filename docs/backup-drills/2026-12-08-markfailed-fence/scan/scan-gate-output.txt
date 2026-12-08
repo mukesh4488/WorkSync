@@ -1,0 +1,10 @@
+start 2026-12-08 05:46:47 UTC
+worksync/api:m4: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/worker:m4: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/migrate:m4: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/collab:m4: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/web:m4: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/postgres:m4: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/backup:m4: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+exit=0
+end 05:47:06

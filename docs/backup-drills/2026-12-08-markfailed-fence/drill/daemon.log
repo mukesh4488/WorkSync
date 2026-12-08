@@ -1,0 +1,4 @@
+{"level":30,"time":1796709088771,"service":"backup","pid":1,"schedule":"02:30 UTC","msg":"backup service started"}
+{"level":30,"time":1796709088823,"service":"backup","pid":1,"backupId":"20261208T055128Z","database":"postgres:5432/worksync","destination":"http://wsm2-offsite:9000/worksync-backups","msg":"backup st
+{"level":30,"time":1796709089093,"service":"backup","pid":1,"backupId":"20261208T055128Z","objects":2,"encryptedBytes":186377,"migrations":15,"seconds":0,"msg":"backup complete"}
+{"level":30,"time":1796709089093,"service":"backup","pid":1,"at":"2026-12-09T02:30:00.000Z","msg":"next backup scheduled"}

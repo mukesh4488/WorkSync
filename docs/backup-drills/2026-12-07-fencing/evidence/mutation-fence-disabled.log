@@ -1,0 +1,378 @@
+
+> @worksync/api@0.1.0 test:e2e
+> node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox-fencing
+
+(node:23633) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:23633) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+FAIL test/outbox-fencing.e2e-spec.ts (366.811 s)
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › guards stripped = false › notification (notification.task_assigned): the stale worker changes nothing
+
+    timed out waiting for /no longer owned by this run/
+    --- worker output (tail) ---
+    d"}
+    {"level":30,"time":1796653801078,"service":"worker","pid":23710,"context":"InstanceLoader","msg":"AuthModule dependencies initialized"}
+    {"level":30,"time":1796653801078,"service":"worker","pid":23710,"context":"InstanceLoader","msg":"UsersModule dependencies initialized"}
+    {"level":30,"time":1796653801078,"service":"worker","pid":23710,"context":"InstanceLoader","msg":"AiModule dependencies initialized"}
+    {"level":30,"time":1796653801078,"service":"worker","pid":23710,"context":"InstanceLoader","msg":"NotificationsModule dependencies initialized"}
+    {"level":30,"time":1796653801078,"service":"worker","pid":23710,"context":"InstanceLoader","msg":"SprintsModule dependencies initialized"}
+    {"level":30,"time":1796653801078,"service":"worker","pid":23710,"context":"InstanceLoader","msg":"ProjectsModule dependencies initialized"}
+    {"level":30,"time":1796653801078,"service":"worker","pid":23710,"context":"InstanceLoader","msg":"ChatModule dependencies initialized"}
+    {"level":30,"time":1796653801078,"service":"worker","pid":23710,"context":"InstanceLoader","msg":"DocumentsModule dependencies initialized"}
+    {"level":30,"time":1796653801078,"service":"worker","pid":23710,"context":"InstanceLoader","msg":"OrganizationsModule dependencies initialized"}
+    {"level":30,"time":1796653801078,"service":"worker","pid":23710,"context":"InstanceLoader","msg":"TasksModule dependencies initialized"}
+    {"level":30,"time":1796653801078,"service":"worker","pid":23710,"context":"InstanceLoader","msg":"WorkflowsModule dependencies initialized"}
+    {"level":30,"time":1796653801078,"service":"worker","pid":23710,"context":"InstanceLoader","msg":"GitHubModule dependencies initialized"}
+    {"level":40,"time":1796653801078,"service":"worker","pid":23710,"context":"StorageService","msg":"S3_ENDPOINT is not set: file attachments are disabled."}
+    {"level":30,"time":1796653801083,"service":"worker","pid":23710,"msg":"WorkSync worker is running"}
+    GATED notification.task_assigned 01a250e9-5842-722d-8a9c-496a70fb0afb 1
+    RELEASED 01a250e9-5842-722d-8a9c-496a70fb0afb
+    {"level":40,"time":1796653806291,"service":"worker","pid":23710,"context":"OutboxWorker","msg":"Queue error: could not renew lock for job 01a250e9-5842-722d-8a9c-496a70fb0afb"}
+    {"level":40,"time":1796653806291,"service":"worker","pid":23710,"context":"OutboxWorker","msg":"Lease of outbox message 01a250e9-5842-722d-8a9c-496a70fb0afb is no longer ours"}
+    RAN 01a250e9-5842-722d-8a9c-496a70fb0afb
+    {"level":40,"time":1796653806317,"service":"worker","pid":23710,"context":"OutboxWorker","msg":"Outbox message 01a250e9-5842-722d-8a9c-496a70fb0afb finished after its lease was taken over"}
+    {"level":40,"time":1796653806319,"service":"worker","pid":23710,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250e9-5842-722d-8a9c-496a70fb0afb. moveToFinished"}
+    {"level":40,"time":1796653806322,"service":"worker","pid":23710,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250e9-5842-722d-8a9c-496a70fb0afb. moveToDelayed"}
+
+      79 |       await until(() => (m = this.text.match(re)) !== null, ms, String(re));
+      80 |     } catch (e) {
+    > 81 |       throw new Error(
+         |             ^
+      82 |         `${(e as Error).message}\n--- worker output (tail) ---\n${this.text.slice(-3000)}`,
+      83 |       );
+      84 |     }
+
+      at RealWorker.waitFor (outbox-fencing.e2e-spec.ts:81:13)
+      at frozenWorkerScenario (outbox-fencing.e2e-spec.ts:441:5)
+      at outbox-fencing.e2e-spec.ts:452:19
+
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › guards stripped = false › GitHub event (github.event.received -> link, merge, activity): the stale worker changes nothing
+
+    timed out waiting for /no longer owned by this run/
+    --- worker output (tail) ---
+    alized"}
+    {"level":30,"time":1796653837981,"service":"worker","pid":23738,"context":"InstanceLoader","msg":"AuthModule dependencies initialized"}
+    {"level":30,"time":1796653837981,"service":"worker","pid":23738,"context":"InstanceLoader","msg":"UsersModule dependencies initialized"}
+    {"level":30,"time":1796653837981,"service":"worker","pid":23738,"context":"InstanceLoader","msg":"AiModule dependencies initialized"}
+    {"level":30,"time":1796653837981,"service":"worker","pid":23738,"context":"InstanceLoader","msg":"NotificationsModule dependencies initialized"}
+    {"level":30,"time":1796653837981,"service":"worker","pid":23738,"context":"InstanceLoader","msg":"SprintsModule dependencies initialized"}
+    {"level":30,"time":1796653837981,"service":"worker","pid":23738,"context":"InstanceLoader","msg":"ProjectsModule dependencies initialized"}
+    {"level":30,"time":1796653837981,"service":"worker","pid":23738,"context":"InstanceLoader","msg":"ChatModule dependencies initialized"}
+    {"level":30,"time":1796653837981,"service":"worker","pid":23738,"context":"InstanceLoader","msg":"DocumentsModule dependencies initialized"}
+    {"level":30,"time":1796653837981,"service":"worker","pid":23738,"context":"InstanceLoader","msg":"OrganizationsModule dependencies initialized"}
+    {"level":30,"time":1796653837981,"service":"worker","pid":23738,"context":"InstanceLoader","msg":"TasksModule dependencies initialized"}
+    {"level":30,"time":1796653837981,"service":"worker","pid":23738,"context":"InstanceLoader","msg":"WorkflowsModule dependencies initialized"}
+    {"level":30,"time":1796653837981,"service":"worker","pid":23738,"context":"InstanceLoader","msg":"GitHubModule dependencies initialized"}
+    {"level":40,"time":1796653837981,"service":"worker","pid":23738,"context":"StorageService","msg":"S3_ENDPOINT is not set: file attachments are disabled."}
+    {"level":30,"time":1796653837987,"service":"worker","pid":23738,"msg":"WorkSync worker is running"}
+    GATED github.event.received 01a250e9-e965-712e-8e2b-c609114e4dca 1
+    RELEASED 01a250e9-e965-712e-8e2b-c609114e4dca
+    {"level":40,"time":1796653843289,"service":"worker","pid":23738,"context":"OutboxWorker","msg":"Queue error: could not renew lock for job 01a250e9-e965-712e-8e2b-c609114e4dca"}
+    {"level":40,"time":1796653843290,"service":"worker","pid":23738,"context":"OutboxWorker","msg":"Lease of outbox message 01a250e9-e965-712e-8e2b-c609114e4dca is no longer ours"}
+    RAN 01a250e9-e965-712e-8e2b-c609114e4dca
+    {"level":40,"time":1796653843300,"service":"worker","pid":23738,"context":"OutboxWorker","msg":"Outbox message 01a250e9-e965-712e-8e2b-c609114e4dca finished after its lease was taken over"}
+    {"level":40,"time":1796653843302,"service":"worker","pid":23738,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250e9-e965-712e-8e2b-c609114e4dca. moveToFinished"}
+    {"level":40,"time":1796653843305,"service":"worker","pid":23738,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250e9-e965-712e-8e2b-c609114e4dca. moveToDelayed"}
+
+      79 |       await until(() => (m = this.text.match(re)) !== null, ms, String(re));
+      80 |     } catch (e) {
+    > 81 |       throw new Error(
+         |             ^
+      82 |         `${(e as Error).message}\n--- worker output (tail) ---\n${this.text.slice(-3000)}`,
+      83 |       );
+      84 |     }
+
+      at RealWorker.waitFor (outbox-fencing.e2e-spec.ts:81:13)
+      at frozenWorkerScenario (outbox-fencing.e2e-spec.ts:441:5)
+      at outbox-fencing.e2e-spec.ts:452:19
+
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › guards stripped = false › workflow engine (task.created -> execution): the stale worker changes nothing
+
+    timed out waiting for /no longer owned by this run/
+    --- worker output (tail) ---
+    ies initialized"}
+    {"level":30,"time":1796653874956,"service":"worker","pid":23769,"context":"InstanceLoader","msg":"AuthModule dependencies initialized"}
+    {"level":30,"time":1796653874956,"service":"worker","pid":23769,"context":"InstanceLoader","msg":"UsersModule dependencies initialized"}
+    {"level":30,"time":1796653874956,"service":"worker","pid":23769,"context":"InstanceLoader","msg":"AiModule dependencies initialized"}
+    {"level":30,"time":1796653874956,"service":"worker","pid":23769,"context":"InstanceLoader","msg":"NotificationsModule dependencies initialized"}
+    {"level":30,"time":1796653874956,"service":"worker","pid":23769,"context":"InstanceLoader","msg":"SprintsModule dependencies initialized"}
+    {"level":30,"time":1796653874956,"service":"worker","pid":23769,"context":"InstanceLoader","msg":"ProjectsModule dependencies initialized"}
+    {"level":30,"time":1796653874956,"service":"worker","pid":23769,"context":"InstanceLoader","msg":"ChatModule dependencies initialized"}
+    {"level":30,"time":1796653874956,"service":"worker","pid":23769,"context":"InstanceLoader","msg":"DocumentsModule dependencies initialized"}
+    {"level":30,"time":1796653874956,"service":"worker","pid":23769,"context":"InstanceLoader","msg":"OrganizationsModule dependencies initialized"}
+    {"level":30,"time":1796653874957,"service":"worker","pid":23769,"context":"InstanceLoader","msg":"TasksModule dependencies initialized"}
+    {"level":30,"time":1796653874957,"service":"worker","pid":23769,"context":"InstanceLoader","msg":"WorkflowsModule dependencies initialized"}
+    {"level":30,"time":1796653874957,"service":"worker","pid":23769,"context":"InstanceLoader","msg":"GitHubModule dependencies initialized"}
+    {"level":40,"time":1796653874957,"service":"worker","pid":23769,"context":"StorageService","msg":"S3_ENDPOINT is not set: file attachments are disabled."}
+    {"level":30,"time":1796653874961,"service":"worker","pid":23769,"msg":"WorkSync worker is running"}
+    GATED task.created 01a250ea-7943-7028-8f03-a92b7a7676df 1
+    RELEASED 01a250ea-7943-7028-8f03-a92b7a7676df
+    {"level":40,"time":1796653880237,"service":"worker","pid":23769,"context":"OutboxWorker","msg":"Queue error: could not renew lock for job 01a250ea-7943-7028-8f03-a92b7a7676df"}
+    {"level":40,"time":1796653880237,"service":"worker","pid":23769,"context":"OutboxWorker","msg":"Lease of outbox message 01a250ea-7943-7028-8f03-a92b7a7676df is no longer ours"}
+    RAN 01a250ea-7943-7028-8f03-a92b7a7676df
+    {"level":40,"time":1796653880255,"service":"worker","pid":23769,"context":"OutboxWorker","msg":"Outbox message 01a250ea-7943-7028-8f03-a92b7a7676df finished after its lease was taken over"}
+    {"level":40,"time":1796653880257,"service":"worker","pid":23769,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250ea-7943-7028-8f03-a92b7a7676df. moveToFinished"}
+    {"level":40,"time":1796653880260,"service":"worker","pid":23769,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250ea-7943-7028-8f03-a92b7a7676df. moveToDelayed"}
+
+      79 |       await until(() => (m = this.text.match(re)) !== null, ms, String(re));
+      80 |     } catch (e) {
+    > 81 |       throw new Error(
+         |             ^
+      82 |         `${(e as Error).message}\n--- worker output (tail) ---\n${this.text.slice(-3000)}`,
+      83 |       );
+      84 |     }
+
+      at RealWorker.waitFor (outbox-fencing.e2e-spec.ts:81:13)
+      at frozenWorkerScenario (outbox-fencing.e2e-spec.ts:441:5)
+      at outbox-fencing.e2e-spec.ts:452:19
+
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › guards stripped = false › workflow runner (workflow.execution.run -> actions): the stale worker changes nothing
+
+    timed out waiting for /no longer owned by this run/
+    --- worker output (tail) ---
+    lized"}
+    {"level":30,"time":1796653911941,"service":"worker","pid":23798,"context":"InstanceLoader","msg":"AuthModule dependencies initialized"}
+    {"level":30,"time":1796653911941,"service":"worker","pid":23798,"context":"InstanceLoader","msg":"UsersModule dependencies initialized"}
+    {"level":30,"time":1796653911941,"service":"worker","pid":23798,"context":"InstanceLoader","msg":"AiModule dependencies initialized"}
+    {"level":30,"time":1796653911941,"service":"worker","pid":23798,"context":"InstanceLoader","msg":"NotificationsModule dependencies initialized"}
+    {"level":30,"time":1796653911941,"service":"worker","pid":23798,"context":"InstanceLoader","msg":"SprintsModule dependencies initialized"}
+    {"level":30,"time":1796653911941,"service":"worker","pid":23798,"context":"InstanceLoader","msg":"ProjectsModule dependencies initialized"}
+    {"level":30,"time":1796653911941,"service":"worker","pid":23798,"context":"InstanceLoader","msg":"ChatModule dependencies initialized"}
+    {"level":30,"time":1796653911941,"service":"worker","pid":23798,"context":"InstanceLoader","msg":"DocumentsModule dependencies initialized"}
+    {"level":30,"time":1796653911941,"service":"worker","pid":23798,"context":"InstanceLoader","msg":"OrganizationsModule dependencies initialized"}
+    {"level":30,"time":1796653911941,"service":"worker","pid":23798,"context":"InstanceLoader","msg":"TasksModule dependencies initialized"}
+    {"level":30,"time":1796653911941,"service":"worker","pid":23798,"context":"InstanceLoader","msg":"WorkflowsModule dependencies initialized"}
+    {"level":30,"time":1796653911941,"service":"worker","pid":23798,"context":"InstanceLoader","msg":"GitHubModule dependencies initialized"}
+    {"level":40,"time":1796653911941,"service":"worker","pid":23798,"context":"StorageService","msg":"S3_ENDPOINT is not set: file attachments are disabled."}
+    {"level":30,"time":1796653911946,"service":"worker","pid":23798,"msg":"WorkSync worker is running"}
+    GATED workflow.execution.run 01a250eb-1010-77f8-8753-667b74f2ff56 1
+    RELEASED 01a250eb-1010-77f8-8753-667b74f2ff56
+    {"level":40,"time":1796653918072,"service":"worker","pid":23798,"context":"OutboxWorker","msg":"Queue error: could not renew lock for job 01a250eb-1010-77f8-8753-667b74f2ff56"}
+    {"level":40,"time":1796653918073,"service":"worker","pid":23798,"context":"OutboxWorker","msg":"Lease of outbox message 01a250eb-1010-77f8-8753-667b74f2ff56 is no longer ours"}
+    RAN 01a250eb-1010-77f8-8753-667b74f2ff56
+    {"level":40,"time":1796653918081,"service":"worker","pid":23798,"context":"OutboxWorker","msg":"Outbox message 01a250eb-1010-77f8-8753-667b74f2ff56 finished after its lease was taken over"}
+    {"level":40,"time":1796653918082,"service":"worker","pid":23798,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250eb-1010-77f8-8753-667b74f2ff56. moveToFinished"}
+    {"level":40,"time":1796653918084,"service":"worker","pid":23798,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250eb-1010-77f8-8753-667b74f2ff56. moveToDelayed"}
+
+      79 |       await until(() => (m = this.text.match(re)) !== null, ms, String(re));
+      80 |     } catch (e) {
+    > 81 |       throw new Error(
+         |             ^
+      82 |         `${(e as Error).message}\n--- worker output (tail) ---\n${this.text.slice(-3000)}`,
+      83 |       );
+      84 |     }
+
+      at RealWorker.waitFor (outbox-fencing.e2e-spec.ts:81:13)
+      at frozenWorkerScenario (outbox-fencing.e2e-spec.ts:441:5)
+      at outbox-fencing.e2e-spec.ts:452:19
+
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › guards stripped = true › notification (notification.task_assigned): the stale worker changes nothing
+
+    timed out waiting for /no longer owned by this run/
+    --- worker output (tail) ---
+    d"}
+    {"level":30,"time":1796653949540,"service":"worker","pid":23830,"context":"InstanceLoader","msg":"AuthModule dependencies initialized"}
+    {"level":30,"time":1796653949540,"service":"worker","pid":23830,"context":"InstanceLoader","msg":"UsersModule dependencies initialized"}
+    {"level":30,"time":1796653949540,"service":"worker","pid":23830,"context":"InstanceLoader","msg":"AiModule dependencies initialized"}
+    {"level":30,"time":1796653949540,"service":"worker","pid":23830,"context":"InstanceLoader","msg":"NotificationsModule dependencies initialized"}
+    {"level":30,"time":1796653949540,"service":"worker","pid":23830,"context":"InstanceLoader","msg":"SprintsModule dependencies initialized"}
+    {"level":30,"time":1796653949540,"service":"worker","pid":23830,"context":"InstanceLoader","msg":"ProjectsModule dependencies initialized"}
+    {"level":30,"time":1796653949540,"service":"worker","pid":23830,"context":"InstanceLoader","msg":"ChatModule dependencies initialized"}
+    {"level":30,"time":1796653949540,"service":"worker","pid":23830,"context":"InstanceLoader","msg":"DocumentsModule dependencies initialized"}
+    {"level":30,"time":1796653949540,"service":"worker","pid":23830,"context":"InstanceLoader","msg":"OrganizationsModule dependencies initialized"}
+    {"level":30,"time":1796653949540,"service":"worker","pid":23830,"context":"InstanceLoader","msg":"TasksModule dependencies initialized"}
+    {"level":30,"time":1796653949540,"service":"worker","pid":23830,"context":"InstanceLoader","msg":"WorkflowsModule dependencies initialized"}
+    {"level":30,"time":1796653949540,"service":"worker","pid":23830,"context":"InstanceLoader","msg":"GitHubModule dependencies initialized"}
+    {"level":40,"time":1796653949540,"service":"worker","pid":23830,"context":"StorageService","msg":"S3_ENDPOINT is not set: file attachments are disabled."}
+    {"level":30,"time":1796653949546,"service":"worker","pid":23830,"msg":"WorkSync worker is running"}
+    GATED notification.task_assigned 01a250eb-9d91-728a-a669-20e63510e36b 1
+    RELEASED 01a250eb-9d91-728a-a669-20e63510e36b
+    {"level":40,"time":1796653954743,"service":"worker","pid":23830,"context":"OutboxWorker","msg":"Queue error: could not renew lock for job 01a250eb-9d91-728a-a669-20e63510e36b"}
+    {"level":40,"time":1796653954744,"service":"worker","pid":23830,"context":"OutboxWorker","msg":"Lease of outbox message 01a250eb-9d91-728a-a669-20e63510e36b is no longer ours"}
+    RAN 01a250eb-9d91-728a-a669-20e63510e36b
+    {"level":40,"time":1796653954765,"service":"worker","pid":23830,"context":"OutboxWorker","msg":"Outbox message 01a250eb-9d91-728a-a669-20e63510e36b finished after its lease was taken over"}
+    {"level":40,"time":1796653954767,"service":"worker","pid":23830,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250eb-9d91-728a-a669-20e63510e36b. moveToFinished"}
+    {"level":40,"time":1796653954768,"service":"worker","pid":23830,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250eb-9d91-728a-a669-20e63510e36b. moveToDelayed"}
+
+      79 |       await until(() => (m = this.text.match(re)) !== null, ms, String(re));
+      80 |     } catch (e) {
+    > 81 |       throw new Error(
+         |             ^
+      82 |         `${(e as Error).message}\n--- worker output (tail) ---\n${this.text.slice(-3000)}`,
+      83 |       );
+      84 |     }
+
+      at RealWorker.waitFor (outbox-fencing.e2e-spec.ts:81:13)
+      at frozenWorkerScenario (outbox-fencing.e2e-spec.ts:441:5)
+      at outbox-fencing.e2e-spec.ts:452:19
+
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › guards stripped = true › GitHub event (github.event.received -> link, merge, activity): the stale worker changes nothing
+
+    timed out waiting for /no longer owned by this run/
+    --- worker output (tail) ---
+    :30,"time":1796653986634,"service":"worker","pid":23864,"context":"InstanceLoader","msg":"AiModule dependencies initialized"}
+    {"level":30,"time":1796653986634,"service":"worker","pid":23864,"context":"InstanceLoader","msg":"NotificationsModule dependencies initialized"}
+    {"level":30,"time":1796653986634,"service":"worker","pid":23864,"context":"InstanceLoader","msg":"SprintsModule dependencies initialized"}
+    {"level":30,"time":1796653986634,"service":"worker","pid":23864,"context":"InstanceLoader","msg":"ProjectsModule dependencies initialized"}
+    {"level":30,"time":1796653986634,"service":"worker","pid":23864,"context":"InstanceLoader","msg":"ChatModule dependencies initialized"}
+    {"level":30,"time":1796653986634,"service":"worker","pid":23864,"context":"InstanceLoader","msg":"DocumentsModule dependencies initialized"}
+    {"level":30,"time":1796653986634,"service":"worker","pid":23864,"context":"InstanceLoader","msg":"OrganizationsModule dependencies initialized"}
+    {"level":30,"time":1796653986634,"service":"worker","pid":23864,"context":"InstanceLoader","msg":"TasksModule dependencies initialized"}
+    {"level":30,"time":1796653986634,"service":"worker","pid":23864,"context":"InstanceLoader","msg":"WorkflowsModule dependencies initialized"}
+    {"level":30,"time":1796653986634,"service":"worker","pid":23864,"context":"InstanceLoader","msg":"GitHubModule dependencies initialized"}
+    {"level":40,"time":1796653986634,"service":"worker","pid":23864,"context":"StorageService","msg":"S3_ENDPOINT is not set: file attachments are disabled."}
+    {"level":30,"time":1796653986640,"service":"worker","pid":23864,"msg":"WorkSync worker is running"}
+    GATED github.event.received 01a250ec-2d46-7709-9c44-f99850b35289 1
+    RELEASED 01a250ec-2d46-7709-9c44-f99850b35289
+    {"level":40,"time":1796653991911,"service":"worker","pid":23864,"context":"OutboxWorker","msg":"Queue error: could not renew lock for job 01a250ec-2d46-7709-9c44-f99850b35289"}
+    {"level":40,"time":1796653991912,"service":"worker","pid":23864,"context":"OutboxWorker","msg":"Lease of outbox message 01a250ec-2d46-7709-9c44-f99850b35289 is no longer ours"}
+    (node:23864) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+    (Use `node --trace-deprecation ...` to show where the warning was created)
+    RAN 01a250ec-2d46-7709-9c44-f99850b35289
+    {"level":40,"time":1796653991982,"service":"worker","pid":23864,"context":"OutboxWorker","msg":"Outbox message 01a250ec-2d46-7709-9c44-f99850b35289 finished after its lease was taken over"}
+    {"level":40,"time":1796653991984,"service":"worker","pid":23864,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250ec-2d46-7709-9c44-f99850b35289. moveToFinished"}
+    {"level":40,"time":1796653991986,"service":"worker","pid":23864,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250ec-2d46-7709-9c44-f99850b35289. moveToDelayed"}
+
+      79 |       await until(() => (m = this.text.match(re)) !== null, ms, String(re));
+      80 |     } catch (e) {
+    > 81 |       throw new Error(
+         |             ^
+      82 |         `${(e as Error).message}\n--- worker output (tail) ---\n${this.text.slice(-3000)}`,
+      83 |       );
+      84 |     }
+
+      at RealWorker.waitFor (outbox-fencing.e2e-spec.ts:81:13)
+      at frozenWorkerScenario (outbox-fencing.e2e-spec.ts:441:5)
+      at outbox-fencing.e2e-spec.ts:452:19
+
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › guards stripped = true › workflow engine (task.created -> execution): the stale worker changes nothing
+
+    timed out waiting for /no longer owned by this run/
+    --- worker output (tail) ---
+    ies initialized"}
+    {"level":30,"time":1796654023726,"service":"worker","pid":23891,"context":"InstanceLoader","msg":"AuthModule dependencies initialized"}
+    {"level":30,"time":1796654023726,"service":"worker","pid":23891,"context":"InstanceLoader","msg":"UsersModule dependencies initialized"}
+    {"level":30,"time":1796654023726,"service":"worker","pid":23891,"context":"InstanceLoader","msg":"AiModule dependencies initialized"}
+    {"level":30,"time":1796654023726,"service":"worker","pid":23891,"context":"InstanceLoader","msg":"NotificationsModule dependencies initialized"}
+    {"level":30,"time":1796654023726,"service":"worker","pid":23891,"context":"InstanceLoader","msg":"SprintsModule dependencies initialized"}
+    {"level":30,"time":1796654023726,"service":"worker","pid":23891,"context":"InstanceLoader","msg":"ProjectsModule dependencies initialized"}
+    {"level":30,"time":1796654023726,"service":"worker","pid":23891,"context":"InstanceLoader","msg":"ChatModule dependencies initialized"}
+    {"level":30,"time":1796654023726,"service":"worker","pid":23891,"context":"InstanceLoader","msg":"DocumentsModule dependencies initialized"}
+    {"level":30,"time":1796654023726,"service":"worker","pid":23891,"context":"InstanceLoader","msg":"OrganizationsModule dependencies initialized"}
+    {"level":30,"time":1796654023726,"service":"worker","pid":23891,"context":"InstanceLoader","msg":"TasksModule dependencies initialized"}
+    {"level":30,"time":1796654023726,"service":"worker","pid":23891,"context":"InstanceLoader","msg":"WorkflowsModule dependencies initialized"}
+    {"level":30,"time":1796654023726,"service":"worker","pid":23891,"context":"InstanceLoader","msg":"GitHubModule dependencies initialized"}
+    {"level":40,"time":1796654023726,"service":"worker","pid":23891,"context":"StorageService","msg":"S3_ENDPOINT is not set: file attachments are disabled."}
+    {"level":30,"time":1796654023732,"service":"worker","pid":23891,"msg":"WorkSync worker is running"}
+    GATED task.created 01a250ec-be9c-71c2-a815-fd9f88bcbc33 1
+    RELEASED 01a250ec-be9c-71c2-a815-fd9f88bcbc33
+    {"level":40,"time":1796654028989,"service":"worker","pid":23891,"context":"OutboxWorker","msg":"Queue error: could not renew lock for job 01a250ec-be9c-71c2-a815-fd9f88bcbc33"}
+    {"level":40,"time":1796654028990,"service":"worker","pid":23891,"context":"OutboxWorker","msg":"Lease of outbox message 01a250ec-be9c-71c2-a815-fd9f88bcbc33 is no longer ours"}
+    RAN 01a250ec-be9c-71c2-a815-fd9f88bcbc33
+    {"level":40,"time":1796654029014,"service":"worker","pid":23891,"context":"OutboxWorker","msg":"Outbox message 01a250ec-be9c-71c2-a815-fd9f88bcbc33 finished after its lease was taken over"}
+    {"level":40,"time":1796654029017,"service":"worker","pid":23891,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250ec-be9c-71c2-a815-fd9f88bcbc33. moveToFinished"}
+    {"level":40,"time":1796654029019,"service":"worker","pid":23891,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250ec-be9c-71c2-a815-fd9f88bcbc33. moveToDelayed"}
+
+      79 |       await until(() => (m = this.text.match(re)) !== null, ms, String(re));
+      80 |     } catch (e) {
+    > 81 |       throw new Error(
+         |             ^
+      82 |         `${(e as Error).message}\n--- worker output (tail) ---\n${this.text.slice(-3000)}`,
+      83 |       );
+      84 |     }
+
+      at RealWorker.waitFor (outbox-fencing.e2e-spec.ts:81:13)
+      at frozenWorkerScenario (outbox-fencing.e2e-spec.ts:441:5)
+      at outbox-fencing.e2e-spec.ts:452:19
+
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › guards stripped = true › workflow runner (workflow.execution.run -> actions): the stale worker changes nothing
+
+    timed out waiting for /no longer owned by this run/
+    --- worker output (tail) ---
+    lized"}
+    {"level":30,"time":1796654060811,"service":"worker","pid":23922,"context":"InstanceLoader","msg":"AuthModule dependencies initialized"}
+    {"level":30,"time":1796654060811,"service":"worker","pid":23922,"context":"InstanceLoader","msg":"UsersModule dependencies initialized"}
+    {"level":30,"time":1796654060811,"service":"worker","pid":23922,"context":"InstanceLoader","msg":"AiModule dependencies initialized"}
+    {"level":30,"time":1796654060811,"service":"worker","pid":23922,"context":"InstanceLoader","msg":"NotificationsModule dependencies initialized"}
+    {"level":30,"time":1796654060811,"service":"worker","pid":23922,"context":"InstanceLoader","msg":"SprintsModule dependencies initialized"}
+    {"level":30,"time":1796654060811,"service":"worker","pid":23922,"context":"InstanceLoader","msg":"ProjectsModule dependencies initialized"}
+    {"level":30,"time":1796654060811,"service":"worker","pid":23922,"context":"InstanceLoader","msg":"ChatModule dependencies initialized"}
+    {"level":30,"time":1796654060811,"service":"worker","pid":23922,"context":"InstanceLoader","msg":"DocumentsModule dependencies initialized"}
+    {"level":30,"time":1796654060811,"service":"worker","pid":23922,"context":"InstanceLoader","msg":"OrganizationsModule dependencies initialized"}
+    {"level":30,"time":1796654060811,"service":"worker","pid":23922,"context":"InstanceLoader","msg":"TasksModule dependencies initialized"}
+    {"level":30,"time":1796654060811,"service":"worker","pid":23922,"context":"InstanceLoader","msg":"WorkflowsModule dependencies initialized"}
+    {"level":30,"time":1796654060811,"service":"worker","pid":23922,"context":"InstanceLoader","msg":"GitHubModule dependencies initialized"}
+    {"level":40,"time":1796654060811,"service":"worker","pid":23922,"context":"StorageService","msg":"S3_ENDPOINT is not set: file attachments are disabled."}
+    {"level":30,"time":1796654060820,"service":"worker","pid":23922,"msg":"WorkSync worker is running"}
+    GATED workflow.execution.run 01a250ed-5590-7256-964f-e1527d407397 1
+    RELEASED 01a250ed-5590-7256-964f-e1527d407397
+    {"level":40,"time":1796654066969,"service":"worker","pid":23922,"context":"OutboxWorker","msg":"Queue error: could not renew lock for job 01a250ed-5590-7256-964f-e1527d407397"}
+    {"level":40,"time":1796654066969,"service":"worker","pid":23922,"context":"OutboxWorker","msg":"Lease of outbox message 01a250ed-5590-7256-964f-e1527d407397 is no longer ours"}
+    RAN 01a250ed-5590-7256-964f-e1527d407397
+    {"level":40,"time":1796654067025,"service":"worker","pid":23922,"context":"OutboxWorker","msg":"Outbox message 01a250ed-5590-7256-964f-e1527d407397 finished after its lease was taken over"}
+    {"level":40,"time":1796654067026,"service":"worker","pid":23922,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250ed-5590-7256-964f-e1527d407397. moveToFinished"}
+    {"level":40,"time":1796654067028,"service":"worker","pid":23922,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250ed-5590-7256-964f-e1527d407397. moveToDelayed"}
+
+      79 |       await until(() => (m = this.text.match(re)) !== null, ms, String(re));
+      80 |     } catch (e) {
+    > 81 |       throw new Error(
+         |             ^
+      82 |         `${(e as Error).message}\n--- worker output (tail) ---\n${this.text.slice(-3000)}`,
+      83 |       );
+      84 |     }
+
+      at RealWorker.waitFor (outbox-fencing.e2e-spec.ts:81:13)
+      at frozenWorkerScenario (outbox-fencing.e2e-spec.ts:441:5)
+      at outbox-fencing.e2e-spec.ts:452:19
+
+  ● Stale workers cannot commit effects (e2e, real PostgreSQL and Redis, separate worker process) › a lease that ran out during the handler is not honoured even if nobody took over; the message is then claimed again and done once
+
+    timed out waiting for /ERR 01a250ed-e37e-715c-a7cb-67f051f1ae22 LeaseLostError/
+    --- worker output (tail) ---
+    eLoader","msg":"AppModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"AnalyticsModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"AuthModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"UsersModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"AiModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"NotificationsModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"SprintsModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"ProjectsModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"ChatModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"DocumentsModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"OrganizationsModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"TasksModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"WorkflowsModule dependencies initialized"}
+    {"level":30,"time":1796654098732,"service":"worker","pid":23950,"context":"InstanceLoader","msg":"GitHubModule dependencies initialized"}
+    {"level":40,"time":1796654098733,"service":"worker","pid":23950,"context":"StorageService","msg":"S3_ENDPOINT is not set: file attachments are disabled."}
+    {"level":30,"time":1796654098740,"service":"worker","pid":23950,"msg":"WorkSync worker is running"}
+    GATED notification.task_assigned 01a250ed-e37e-715c-a7cb-67f051f1ae22 1
+    RELEASED 01a250ed-e37e-715c-a7cb-67f051f1ae22
+    {"level":40,"time":1796654100864,"service":"worker","pid":23950,"context":"OutboxWorker","msg":"Queue error: could not renew lock for job 01a250ed-e37e-715c-a7cb-67f051f1ae22"}
+    {"level":40,"time":1796654100864,"service":"worker","pid":23950,"context":"OutboxWorker","msg":"Lease of outbox message 01a250ed-e37e-715c-a7cb-67f051f1ae22 is no longer ours"}
+    RAN 01a250ed-e37e-715c-a7cb-67f051f1ae22
+    {"level":40,"time":1796654100890,"service":"worker","pid":23950,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250ed-e37e-715c-a7cb-67f051f1ae22. moveToFinished"}
+    {"level":40,"time":1796654100892,"service":"worker","pid":23950,"context":"OutboxWorker","msg":"Queue error: Missing lock for job 01a250ed-e37e-715c-a7cb-67f051f1ae22. moveToDelayed"}
+
+      79 |       await until(() => (m = this.text.match(re)) !== null, ms, String(re));
+      80 |     } catch (e) {
+    > 81 |       throw new Error(
+         |             ^
+      82 |         `${(e as Error).message}\n--- worker output (tail) ---\n${this.text.slice(-3000)}`,
+      83 |       );
+      84 |     }
+
+      at RealWorker.waitFor (outbox-fencing.e2e-spec.ts:81:13)
+      at Object.<anonymous> (outbox-fencing.e2e-spec.ts:502:5)
+
+Test Suites: 1 failed, 1 total
+Tests:       9 failed, 2 passed, 11 total
+Snapshots:   0 total
+Time:        366.846 s
+Ran all test suites matching outbox-fencing.
+npm error Lifecycle script `test:e2e` failed with error:
+npm error code 1
+npm error path /home/user/WorkSync/apps/api
+npm error workspace @worksync/api@0.1.0
+npm error location /home/user/WorkSync/apps/api
+npm error command failed
+npm error command sh -c node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.e2e.config.js --runInBand outbox-fencing
