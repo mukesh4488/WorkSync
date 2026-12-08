@@ -1,0 +1,8 @@
+{
+  "ok": true,
+  "latestBackupId": "20261207T123628Z",
+  "ageHours": 0,
+  "maxAgeHours": 26,
+  "incompleteSinceLatest": 0,
+  "reason": "the newest complete backup is within the limit"
+}

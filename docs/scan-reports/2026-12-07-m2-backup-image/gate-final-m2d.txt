@@ -1,0 +1,7 @@
+worksync/api:m2d: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/worker:m2d: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/collab:m2d: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/migrate:m2d: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/web:m2d: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/postgres:m2d: libraries HIGH=25 CRITICAL=1; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/backup:m2d: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)

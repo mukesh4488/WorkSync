@@ -1,0 +1,6 @@
+migrate-1  | Datasource "db": PostgreSQL database "worksync", schema "public" at "postgres:5432"
+migrate-1  | 
+migrate-1  | 13 migrations found in prisma/migrations
+migrate-1  | 
+migrate-1  | 
+migrate-1  | No pending migrations to apply.

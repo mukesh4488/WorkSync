@@ -1,0 +1,216 @@
+import './queue-test-env';
+import type { INestApplication } from '@nestjs/common';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { OutboxDispatcher } from '../src/queue/outbox-dispatcher';
+import { OutboxHandlerRegistry, type OutboxMessage } from '../src/queue/outbox-handlers';
+import { OutboxWorker } from '../src/queue/outbox-worker';
+import { QueueConnection } from '../src/queue/queue-connection';
+import { QueueConfig } from '../src/queue/queue.config';
+import { createTestApp, resetDatabase } from './helpers';
+import { buildWorld, World } from './project-helpers';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (check: () => Promise<boolean> | boolean, ms = 10_000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return;
+    await sleep(25);
+  }
+  throw new Error('timed out waiting');
+};
+
+/**
+ * INVESTIGATION (not part of the suite): what happens to a job that was handed to Redis when the
+ * Redis data is lost (volume lost, host lost, restore into a stack with a fresh Redis)?
+ * "Losing Redis" is simulated by deleting every key of this test's private queue prefix, which
+ * is exactly what an empty Redis looks like to the application.
+ */
+describe('INVESTIGATION: Redis data lost while jobs are in flight', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let w: World;
+  let dispatcher: OutboxDispatcher;
+  let worker: OutboxWorker;
+  let config: QueueConfig;
+  let conn: QueueConnection;
+  let ran: Map<string, number>;
+  let behaviour: (m: OutboxMessage) => Promise<void>;
+  let n = 0;
+  const report: string[] = [];
+  const say = (line: string) => {
+    report.push(line);
+  };
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    prisma = app.get(PrismaService);
+    await resetDatabase(app);
+    w = await buildWorld(app);
+    dispatcher = app.get(OutboxDispatcher);
+    worker = app.get(OutboxWorker);
+    config = app.get(QueueConfig);
+    conn = app.get(QueueConnection);
+    app.get(OutboxHandlerRegistry).register('test.event', async (m) => {
+      ran.set(m.id, (ran.get(m.id) ?? 0) + 1);
+      await behaviour(m);
+    });
+  });
+  afterAll(async () => {
+    await worker.stop();
+    await conn.queue.obliterate({ force: true });
+    await app.close();
+    // eslint-disable-next-line no-console
+    console.log('\n' + report.join('\n'));
+  });
+  beforeEach(async () => {
+    await worker.stop();
+    await prisma.outboxEvent.deleteMany();
+    await conn.queue.obliterate({ force: true });
+    ran = new Map();
+    behaviour = async () => undefined;
+    config.attempts = 3;
+    config.backoffMs = 20;
+  });
+
+  const add = () => {
+    n += 1;
+    return prisma.outboxEvent.create({
+      data: {
+        organizationId: w.org.id,
+        type: 'test.event',
+        payload: { n },
+        dedupeKey: `loss:${n}:${Date.now()}`,
+      },
+    });
+  };
+  const row = (id: string) => prisma.outboxEvent.findUniqueOrThrow({ where: { id } });
+  const shape = async (id: string) => {
+    const r = await row(id);
+    return `status=${r.status} attempts=${r.attempts} lastError=${r.lastError ? 'set' : 'null'} ran=${ran.get(id) ?? 0}`;
+  };
+  const loseRedis = () => conn.queue.obliterate({ force: true });
+
+  /** The proposed recovery step (prototype only; the same job id means "already there" is a no-op). */
+  const sweep = async (olderThanMs: number) => {
+    const cutoff = new Date(Date.now() - olderThanMs);
+    const rows = await prisma.$queryRaw<{ id: string; type: string }[]>`
+      SELECT "id", "type" FROM "outbox_events"
+      WHERE "status" = 'DISPATCHED' AND "dispatchedAt" < ${cutoff}
+        AND ("attempts" = 0 OR "lastError" IS NOT NULL)
+      ORDER BY "createdAt", "id" LIMIT 500`;
+    if (rows.length === 0) return 0;
+    await conn.queue.addBulk(
+      rows.map((r) => ({
+        name: r.type,
+        data: { outboxId: r.id },
+        opts: {
+          jobId: r.id,
+          attempts: config.attempts,
+          backoff: { type: 'exponential', delay: config.backoffMs },
+          removeOnComplete: { age: config.keepCompletedSeconds },
+          removeOnFail: false,
+        },
+      })),
+    );
+    return rows.length;
+  };
+
+  it('A. handed to Redis, never started, Redis lost: the job is gone and nothing brings it back', async () => {
+    const e = await add();
+    expect(await dispatcher.dispatchBatch()).toBe(1);
+    say(`A1 after dispatch:        ${await shape(e.id)}`);
+    await loseRedis();
+    worker.start();
+    await sleep(1500);
+    say(`A2 Redis lost, worker up: ${await shape(e.id)}`);
+    expect(await dispatcher.dispatchBatch()).toBe(0); // the dispatcher only looks at PENDING rows
+    await sleep(500);
+    say(`A3 dispatcher ran again:  ${await shape(e.id)}   (handler never ran)`);
+    expect(ran.get(e.id)).toBeUndefined();
+    expect((await row(e.id)).status).toBe('DISPATCHED');
+  });
+
+  it('B. failed once and waiting to retry, Redis lost: the retry is gone', async () => {
+    config.backoffMs = 60_000; // the retry waits a minute in Redis
+    behaviour = async () => {
+      throw new Error('temporary failure');
+    };
+    const e = await add();
+    await dispatcher.dispatchBatch();
+    worker.start();
+    await until(async () => !!(await row(e.id)).lastError);
+    say(`B1 first attempt failed:  ${await shape(e.id)}`);
+    await loseRedis();
+    await sleep(1500);
+    say(`B2 Redis lost:            ${await shape(e.id)}   (retry never happens)`);
+    expect(ran.get(e.id)).toBe(1);
+    expect((await row(e.id)).status).toBe('DISPATCHED');
+  });
+
+  it('C. what the database shows for a message that was handled normally', async () => {
+    const e = await add();
+    await dispatcher.dispatchBatch();
+    worker.start();
+    await until(() => ran.get(e.id) === 1);
+    await sleep(200);
+    say(`C  handled normally:      ${await shape(e.id)}`);
+    const r = await row(e.id);
+    expect(r.status).toBe('DISPATCHED'); // there is no "processed" status
+    expect(r.attempts).toBe(1);
+    expect(r.lastError).toBeNull();
+  });
+
+  it('D. PROTOTYPE of the proposed recovery: lost jobs run once, live and finished jobs are not repeated', async () => {
+    // lost while waiting to retry: its first run fails, any later run works
+    let lostRetryId = '';
+    config.backoffMs = 60_000;
+    behaviour = async (m) => {
+      if (m.id === lostRetryId && ran.get(m.id) === 1) throw new Error('temporary failure');
+    };
+    const lostRetry = await add();
+    lostRetryId = lostRetry.id;
+    await dispatcher.dispatchBatch();
+    worker.start();
+    await until(async () => !!(await row(lostRetry.id)).lastError);
+    // handled normally
+    const done = await add();
+    await dispatcher.dispatchBatch();
+    await until(() => ran.get(done.id) === 1);
+    await worker.stop();
+    // handed to Redis while no worker runs: never started
+    const lostNew = await add();
+    const aliveQueued = await add();
+    await dispatcher.dispatchBatch();
+    await sleep(50);
+    // Redis loses everything. "aliveQueued" is then put back by the normal path to stand for a job
+    // that is still alive in Redis (so the sweep must not run it twice).
+    await loseRedis();
+    await conn.queue.add('test.event', { outboxId: aliveQueued.id }, { jobId: aliveQueued.id });
+    say(`D0 before recovery:`);
+    for (const [label, e] of [
+      ['lost, never started', lostNew],
+      ['lost, retry pending', lostRetry],
+      ['handled normally', done],
+      ['alive in Redis', aliveQueued],
+    ] as const)
+      say(`     ${label.padEnd(22)} ${await shape(e.id)}`);
+
+    const requeued = await sweep(0);
+    say(`D1 sweep re-queued ${requeued} message(s) (never started or failing, still DISPATCHED)`);
+    worker.start();
+    await sleep(2500);
+    say(`D2 after the worker drained the queue:`);
+    for (const [label, e] of [
+      ['lost, never started', lostNew],
+      ['lost, retry pending', lostRetry],
+      ['handled normally', done],
+      ['alive in Redis', aliveQueued],
+    ] as const)
+      say(`     ${label.padEnd(22)} ${await shape(e.id)}`);
+    expect(ran.get(lostNew.id)).toBe(1);
+    expect(ran.get(lostRetry.id)).toBe(2); // the failed first run, then the recovered one
+    expect(ran.get(aliveQueued.id)).toBe(1); // already queued: re-adding the same job id changed nothing
+    expect(ran.get(done.id)).toBe(1); // finished earlier: not selected, not repeated
+    expect(await sweep(0)).toBeGreaterThanOrEqual(0);
+  });
+});

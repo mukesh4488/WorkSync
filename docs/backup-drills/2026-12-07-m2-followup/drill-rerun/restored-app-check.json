@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "login": 200,
+  "me": {
+    "status": 200,
+    "emailMatches": true
+  },
+  "organization": {
+    "status": 200,
+    "found": true
+  },
+  "attachment": {
+    "status": 200,
+    "bytes": 8800,
+    "sha256Matches": true
+  }
+}

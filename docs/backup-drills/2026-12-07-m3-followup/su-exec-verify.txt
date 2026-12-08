@@ -1,0 +1,35 @@
+image: worksync/postgres:m3 (the image built by the production Compose file and used in the drill)
+su-exec-0.3-r0 x86_64 {su-exec} (MIT) [installed]
+lrwxrwxrwx    1 root     root            13 Dec  7 12:05 /usr/local/bin/gosu -> /sbin/su-exec
+lrwxrwxrwx    1 root     root            13 Dec  7 12:05 /usr/local/bin/su-exec -> /sbin/su-exec
+0000000 177   E   L   F
+postgres (PostgreSQL) 16.16
+== fresh initialisation
+/run/postgresql:5432 - accepting connections
+PostgreSQL 16.16 on x86_64-pc-linux-musl, compiled by gcc (A
+== PID 1 and its user
+postgres 
+Uid:	70	70	70	70
+Gid:	70	70	70	70
+    1 postgres postgres
+   62 postgres postgres: checkpointer 
+   63 postgres postgres: background writer 
+   65 postgres postgres: walwriter 
+== data directory
+postgres:postgres 700 /var/lib/postgresql/data
+files not owned by postgres: 0
+== docker stop (SIGTERM)
+stop took .175768844 s, exit code 0
+2026-12-07 12:41:20.116 UTC [1] LOG:  received fast shutdown request
+2026-12-07 12:41:20.146 UTC [1] LOG:  database system is shut down
+== restart on the same volume
+rows after restart: 3
+2026-12-07 12:41:20.493 UTC [24] LOG:  database system was shut down at 2026-12-07 12:41:20 UTC
+2026-12-07 12:41:20.506 UTC [1] LOG:  database system is ready to accept connections
+== SIGINT forwarded (fast shutdown)
+2026-12-07 12:41:20.747 UTC [1] LOG:  received fast shutdown request
+exit code 0
+== crash recovery: kill -9 the container, restart, data intact
+rows after kill -9 and restart: 4
+2026-12-07 12:41:24.654 UTC [30] LOG:  database system was not properly shut down; automatic recovery in progress
+2026-12-07 12:41:24.657 UTC [30] LOG:  redo done at 0/19613F8 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s

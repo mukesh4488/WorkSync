@@ -1,0 +1,24 @@
+{
+  "backupId": "20261207T032117Z",
+  "objects": 2,
+  "artifacts": [
+    {
+      "name": "database.dump.enc",
+      "role": "database",
+      "bytes": 163405,
+      "sha256": "f10b02de340775c3db825e4709989ad61419eacdf710bbbf1c55a13d619f0e47",
+      "plaintextBytes": 163340,
+      "plaintextSha256": "48698b31b73f23a5d480e9b5eb929220987c8526dcc2f1bdb9f19f7c603a99e5",
+      "encryption": "aes-256-gcm-chunked-v1"
+    },
+    {
+      "name": "files.tar.enc",
+      "role": "files",
+      "bytes": 22593,
+      "sha256": "0bac20b8cef525dc08cfadc979a8774c0fb548997307c356f18d9b379086fdb2",
+      "plaintextBytes": 22528,
+      "plaintextSha256": "cf663d3e37a12ef7e21e22bda673b63ed266214eff1d6ac278e4734b7fa3ec94",
+      "encryption": "aes-256-gcm-chunked-v1"
+    }
+  ]
+}

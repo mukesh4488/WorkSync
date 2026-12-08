@@ -1,0 +1,1 @@
+health=healthy user=65532:65532 readonly=true capdrop=[ALL] secopt=[no-new-privileges:true] mounts=0

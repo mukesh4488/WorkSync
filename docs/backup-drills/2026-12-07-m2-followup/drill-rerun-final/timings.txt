@@ -1,0 +1,13 @@
+source stack up and healthy: 23.5 s
+backup 1 (20261207T035306Z) incl. read-back verification: 1.1 s
+verify (download + checksum + decrypt) of backup 1: 0.9 s
+backup against an unreachable destination fails after 1.0 s
+backup 2 id: 20261207T035327Z
+restore stack data services up and healthy (empty): 11.3 s
+RESTORE command (verify backup + restore database + restore files): 1.3 s
+application services up and healthy after the restore: 18.2 s
+TOTAL from empty volumes to verified application (login, data, attachment): 45.1 s
+scale database: 3000000 rows, 856 MB on disk
+scale backup (856 MB database, includes pg_dump, encrypt, upload and read-back verification): 19.2 s
+"encryptedBytes":177464625,"migrations
+scale RESTORE command (856 MB database: verify download+decrypt, then pg_restore): 15.3 s

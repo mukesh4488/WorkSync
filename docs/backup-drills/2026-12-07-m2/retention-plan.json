@@ -1,0 +1,10 @@
+{
+  "keep": [
+    {
+      "id": "20261207T024707Z",
+      "reasons": ["daily"]
+    }
+  ],
+  "wouldPrune": [],
+  "note": "read only: this tool never deletes a backup; pruning is not enabled (ADR-040)"
+}

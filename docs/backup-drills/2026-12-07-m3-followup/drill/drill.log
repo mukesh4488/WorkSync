@@ -1,0 +1,60 @@
+12:33:56 building all images (tag m3)
+12:35:23 starting the SOURCE stack (wsm2src): fresh volumes, production compose file
+12:36:00 offsite MinIO (separate container, no published port) is up
+12:36:00 source stack healthy
+12:36:00 populating the source stack with the deployed browser journey (two organizations)
+12:36:27 source populated
+12:36:28 backup 1 of the source stack to the offsite destination
+12:36:29 backup 1 = 20261207T123628Z in 1.7 s
+12:36:37 -- backup guards
+12:36:38 PASS  no offsite destination configured: refuses to run (exit 2)
+12:36:39 PASS  destination is the stack's own production MinIO: refused (exit 3)
+12:36:40 PASS  encryption key missing: refuses to run (exit 2)
+12:36:41 PASS  encryption key too short: refuses to run (exit 2)
+12:36:41 -- unavailable backup storage
+12:36:44 PASS  offsite storage is down: the backup fails, loudly (exit 1)
+12:36:47 PASS  no backup was recorded by the failed run (1 complete backup)
+12:36:47 -- wrong key
+12:36:48 PASS  verify with another encryption key: detected as a different key (exit 1)
+12:36:48 -- the live (production) database and bucket are never overwritten
+12:36:49 PASS  restore into the live database (holds data): refused (exit 3)
+12:36:50 PASS  restore with --allow-non-empty into the live database: still refused without --replace-live-data (exit 3)
+12:36:52 PASS  restore with no target named: refused (the target is never guessed) (exit 2)
+12:36:54 PASS  production database and files unchanged after all refused operations (fingerprints identical)
+12:36:55 backup 2 (to be damaged on purpose)
+12:36:56 RESTORE STACK: brand-new, empty volumes (project wsm2rst), data services only
+12:37:08 restore target database is empty (0 tables)
+12:37:08 -- damaged backups are refused, the target stays empty
+12:37:13 PASS  one flipped bit in the database dump: verify refuses it (exit 1)
+12:37:14 PASS  one flipped bit in the database dump: restore (latest) refuses it before touching the target (exit 1)
+12:37:14 PASS  target database still empty after the refused restore
+12:37:18 PASS  file archive truncated: verify refuses it (exit 1)
+12:37:19 backup 2 repaired (original bytes put back)
+12:37:20 PASS  after repair, verify passes again (exit 0)
+12:37:20 -- dry run (verifies the backup and the target, restores nothing)
+12:37:21 PASS  restore --dry-run (exit 0)
+12:37:21 -- THE RESTORE (latest backup = 20261207T123656Z) into the empty restore stack
+12:37:23 restore command finished in 1.7 s
+12:37:23 -- compare the restored data with the source (before the application starts)
+12:37:25 PASS  every table (rows + MD5 of all rows), every migration and every stored file are identical
+12:37:25 -- start the rest of the stack: migrations must find nothing to apply
+12:37:44 PASS  prisma migrate deploy on the restored database: No pending migrations to apply
+12:37:46 PASS  data still identical after migrate and application start
+12:37:46 -- the application on the restored stack
+12:37:56 the full browser journey (register, task, attachment, live collaboration) passes on the restored stack
+12:37:58 -- repeating a restore is safe: files only, onto the now non-empty bucket
+12:37:59 PASS  restoring files again onto a non-empty bucket needs --allow-non-empty (exit 3)
+12:38:01 PASS  --allow-non-empty alone is not enough on the stack's own (live) bucket (exit 3)
+12:38:02 PASS  restore --only files --allow-non-empty --replace-live-data (idempotent) (exit 0)
+12:38:03 PASS  restoring the database again onto a non-empty database is refused (exit 3)
+12:38:05 PASS  the repeated file restore changed nothing (the journey's own new data is still there, fingerprint identical)
+12:38:05 scale measurement: a scratch database of 3000000 random rows next to the real one (the application data is not touched)
+12:39:23 PASS  scale database restored identically (3000000|db9e774c0fda5a2bdeacca39245ea411)
+12:39:25 large-file path against the real offsite storage: 200 MiB (then 800 MiB) encrypted multipart upload, download, decrypt
+12:39:32 same check with 800 MiB: memory must not grow with the size
+12:39:55 what the offsite destination (and its operator) can see
+12:39:57 PASS  no plaintext marker (dump header, e-mail domain, project, file name, table name, tar magic) in either stored file
+12:39:58 PASS  none of the 11 generated secrets appears in the evidence files or logs
+12:39:59 PASS  encryption key and offsite password appear in no container log
+12:39:59 the scheduled service (profile backup): catches up at start, reports healthy, hardened container
+12:40:07 cleaning up: both stacks with their volumes, the offsite container

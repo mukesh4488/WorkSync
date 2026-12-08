@@ -1,0 +1,30 @@
+== legacy rows before the migration (status, attempts, lastError)
+   status   | attempts | lastError 
+------------+----------+-----------
+ PENDING    |        0 | 
+ DISPATCHED |        0 | 
+ DISPATCHED |        1 | boom
+ DISPATCHED |        2 | 
+ FAILED     |        5 | boom
+(5 rows)
+
+== apply the two new migrations (as prisma migrate deploy would, one file at a time)
+applied 20261208100000_outbox_processing_state
+applied 20261208100100_outbox_backfill_completed
+== rows after (status, attempts, lastError, completedAt set?)
+   status   | attempts | lastError | completed | lockedBy | leaseUntil 
+------------+----------+-----------+-----------+----------+------------
+ PENDING    |        0 |           | f         |          | 
+ DISPATCHED |        0 |           | f         |          | 
+ DISPATCHED |        1 | boom      | f         |          | 
+ FAILED     |        5 | boom      | f         |          | 
+ COMPLETED  |        2 |           | t         |          | 
+(5 rows)
+
+== drift check: database after the migrations vs schema.prisma (empty diff expected)
+◇ injected env (0) from ../../.env
+Loaded Prisma config from prisma.config.ts.
+
+No difference detected.
+
+no drift

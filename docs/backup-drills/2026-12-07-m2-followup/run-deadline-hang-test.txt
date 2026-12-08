@@ -1,0 +1,7 @@
+# Real-process check of BACKUP_RUN_TIMEOUT_MINUTES (2026-12-07)
+# Storage stand-in: answers the bucket listing, then ACCEPTS every other request and never answers (a hung storage service).
+# Command: node apps/backup/dist/cli.js daemon   with BACKUP_RUN_TIMEOUT_MINUTES=1 (production default: 360)
+{"level":30,"service":"backup","schedule":"02:30 UTC","msg":"backup service started"}
+{"level":30,"service":"backup","backupId":"20261207T031113Z","database":"127.0.0.1:1/db","destination":"http://127.0.0.1:19555/off","msg":"backup started"}
+{"level":50,"service":"backup","limitMinutes":1,"msg":"backup run exceeded its time limit; exiting so the service restarts"}
+exit=1 after 60s

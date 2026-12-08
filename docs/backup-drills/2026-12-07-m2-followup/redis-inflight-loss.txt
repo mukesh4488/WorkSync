@@ -1,0 +1,24 @@
+# Redis-loss investigation, run 2026-12-07 against real Redis 7 and PostgreSQL 16 (apps/api e2e harness)
+# 'Redis lost' = every key of the test's private queue prefix deleted, which is what an empty Redis looks like to the application.
+    A1 after dispatch:        status=DISPATCHED attempts=0 lastError=null ran=0
+    A2 Redis lost, worker up: status=DISPATCHED attempts=0 lastError=null ran=0
+    A3 dispatcher ran again:  status=DISPATCHED attempts=0 lastError=null ran=0   (handler never ran)
+    B1 first attempt failed:  status=DISPATCHED attempts=1 lastError=set ran=1
+    B2 Redis lost:            status=DISPATCHED attempts=1 lastError=set ran=1   (retry never happens)
+    C  handled normally:      status=DISPATCHED attempts=1 lastError=null ran=1
+    D0 before recovery:
+         lost, never started    status=DISPATCHED attempts=0 lastError=null ran=0
+         lost, retry pending    status=DISPATCHED attempts=1 lastError=set ran=1
+         handled normally       status=DISPATCHED attempts=1 lastError=null ran=1
+         alive in Redis         status=DISPATCHED attempts=0 lastError=null ran=0
+    D1 sweep re-queued 3 message(s) (never started or failing, still DISPATCHED)
+    D2 after the worker drained the queue:
+         lost, never started    status=DISPATCHED attempts=1 lastError=null ran=1
+         lost, retry pending    status=DISPATCHED attempts=1 lastError=null ran=2
+         handled normally       status=DISPATCHED attempts=1 lastError=null ran=1
+         alive in Redis         status=DISPATCHED attempts=1 lastError=null ran=1
+Test Suites: 1 passed, 1 total
+Tests:       4 passed, 4 total
+Snapshots:   0 total
+Time:        10.044 s, estimated 11 s
+Ran all test suites matching test/zz-redis-loss-investigation.e2e-spec.ts.

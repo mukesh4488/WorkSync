@@ -1,0 +1,7 @@
+worksync/api:m3: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/worker:m3: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/collab:m3: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/migrate:m3: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/web:m3: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/backup:m3: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)
+worksync/postgres:m3: libraries HIGH=0 CRITICAL=0; OS packages HIGH=0 CRITICAL=0 (reported, not gated)

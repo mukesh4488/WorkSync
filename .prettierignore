@@ -5,3 +5,6 @@ coverage
 package-lock.json
 packages/database/src/generated
 .local-data
+
+# raw, unmodified output of the restore drill (mixed log lines and JSON)
+docs/backup-drills/**/*.json
