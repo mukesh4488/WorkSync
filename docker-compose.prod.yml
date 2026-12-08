@@ -7,6 +7,7 @@
 #   web      nginx: the website, gzip/Brotli, cache headers, proxy for /api and /collab  (the ONLY published port)
 #   api      REST + Socket.IO          worker   background jobs        collab   live documents
 #   migrate  one-shot job: applies database migrations, then exits (api/worker/collab wait for it)
+#   backup   OPTIONAL (profile "backup"): daily encrypted offsite backup and the verified restore (ADR-040)
 #   postgres, redis, minio   data services, reachable only from inside the stack (no published ports)
 #
 # TLS is not terminated here. Put a TLS terminator/load balancer in front of `web` (it must send
@@ -37,7 +38,15 @@ x-app-env: &app-env
 
 services:
   postgres:
-    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    # The official postgres:16-alpine image (pinned by digest in the Dockerfile) plus operating-system
+    # security fixes: target `postgres` of infrastructure/docker/Dockerfile (ADR-040).
+    image: worksync/postgres:${WORKSYNC_VERSION:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+      target: postgres
+      secrets:
+        - cabundle
     restart: unless-stopped
     environment:
       POSTGRES_USER: worksync
@@ -181,6 +190,70 @@ services:
       migrate:
         condition: service_completed_successfully
       postgres:
+        condition: service_healthy
+
+  # Daily encrypted backup of PostgreSQL and the stored files to an OFFSITE S3-compatible service,
+  # and the verified restore (docs/DECISIONS.md ADR-040, docs/SETUP_GUIDE.md "Backup and restore").
+  # Not started by default: enable it with `--profile backup` (or COMPOSE_PROFILES=backup) once the
+  # BACKUP_* settings in .env.production are filled in. Without a destination it refuses to run;
+  # it never accepts this stack's own MinIO as the destination. Same image digest as `postgres`
+  # (pg_dump matches the server) plus Node; no ports.
+  #   one backup now:   docker compose --env-file .env.production -f docker-compose.prod.yml run --rm backup backup
+  #   restore:          see docs/SETUP_GUIDE.md (the target must be named with RESTORE_*; it is never guessed)
+  backup:
+    <<: *hardened
+    profiles: [backup]
+    image: worksync/backup:${WORKSYNC_VERSION:-local}
+    build:
+      <<: *build
+      target: backup
+    # The PostgreSQL image declares a data volume; an empty in-memory one keeps Docker from creating
+    # an anonymous disk volume for it.
+    tmpfs:
+      - /tmp
+      - /var/lib/postgresql/data
+    command: ['daemon']
+    environment:
+      # What is backed up (read only use): the database and the application's file storage.
+      DATABASE_URL: postgresql://worksync:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/worksync?schema=public
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: ${S3_BUCKET:-worksync-files}
+      S3_FORCE_PATH_STYLE: 'true'
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-worksync}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      # Where backups go (offsite) and the key that encrypts them.
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-}
+      BACKUP_S3_ACCESS_KEY: ${BACKUP_S3_ACCESS_KEY:-}
+      BACKUP_S3_SECRET_KEY: ${BACKUP_S3_SECRET_KEY:-}
+      BACKUP_S3_FORCE_PATH_STYLE: ${BACKUP_S3_FORCE_PATH_STYLE:-}
+      BACKUP_S3_CREATE_BUCKET: ${BACKUP_S3_CREATE_BUCKET:-}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      BACKUP_KEY_ID: ${BACKUP_KEY_ID:-}
+      BACKUP_SCHEDULE_UTC: ${BACKUP_SCHEDULE_UTC:-}
+      BACKUP_RETRY_MINUTES: ${BACKUP_RETRY_MINUTES:-}
+      BACKUP_MAX_AGE_HOURS: ${BACKUP_MAX_AGE_HOURS:-}
+      BACKUP_RUN_TIMEOUT_MINUTES: ${BACKUP_RUN_TIMEOUT_MINUTES:-}
+      BACKUP_UNHEALTHY_AFTER_FAILURES: ${BACKUP_UNHEALTHY_AFTER_FAILURES:-}
+      BACKUP_VERIFY_AFTER: ${BACKUP_VERIFY_AFTER:-}
+      # Restore target: empty on purpose. Name it when restoring (docs/SETUP_GUIDE.md).
+      RESTORE_DATABASE_URL: ${RESTORE_DATABASE_URL:-}
+      RESTORE_S3_ENDPOINT: ${RESTORE_S3_ENDPOINT:-}
+      RESTORE_S3_REGION: ${RESTORE_S3_REGION:-}
+      RESTORE_S3_BUCKET: ${RESTORE_S3_BUCKET:-}
+      RESTORE_S3_ACCESS_KEY: ${RESTORE_S3_ACCESS_KEY:-}
+      RESTORE_S3_SECRET_KEY: ${RESTORE_S3_SECRET_KEY:-}
+      RESTORE_S3_FORCE_PATH_STYLE: ${RESTORE_S3_FORCE_PATH_STYLE:-}
+    networks: [backend, edge]
+    # Deliberately NOT after `migrate`: a restore into a fresh stack must run before the migrations
+    # (it needs an empty database; `migrate deploy` then reports nothing left to apply).
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
         condition: service_healthy
 
   web:
