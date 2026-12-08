@@ -8,7 +8,7 @@ import {
 } from '@worksync/shared';
 import { UnrecoverableError } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
-import type { OutboxMessage } from '../queue/outbox-handlers';
+import { LeaseLostError, type OutboxMessage } from '../queue/outbox-handlers';
 import { OutboxService } from '../queue/outbox.service';
 import { WORKFLOW_EXECUTION_RUN, type WorkflowExecutionRunPayload } from './workflow-constants';
 import { triggerFitsEvent } from './trigger-match';
@@ -149,6 +149,8 @@ export class WorkflowEngine {
       if (executionId) result.queued.push(executionId);
       else result.alreadyQueued.push(workflow.id);
     } catch (error) {
+      // Not this run's message any more: stop at once (nothing of this workflow was written).
+      if (error instanceof LeaseLostError) throw error;
       this.log.error(`Could not queue workflow ${workflow.id}: ${describe(error)}`);
       result.failed.push({ workflowId: workflow.id, error: describe(error) });
     }
@@ -184,7 +186,10 @@ export class WorkflowEngine {
         select: { id: true },
       });
       const row = rows[0];
-      if (!row) return null; // this workflow already has an execution for this event
+      if (!row) {
+        await message.fence?.assertOwned(tx);
+        return null; // this workflow already has an execution for this event
+      }
       const payload: WorkflowExecutionRunPayload = {
         executionId: row.id,
         workflowId: workflow.id,
@@ -195,6 +200,9 @@ export class WorkflowEngine {
         payload,
         dedupeKey: `${WORKFLOW_EXECUTION_RUN}:${row.id}`,
       });
+      // The last statement before the commit: the execution and its queue message exist only if
+      // this run still owns the event's outbox message.
+      await message.fence?.assertOwned(tx);
       return row.id;
     });
   }

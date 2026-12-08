@@ -99,6 +99,20 @@ describe('Workflow runner with the Phase 9 worker (e2e)', () => {
       await dispatcher.dispatchBatch();
       await new Promise((r) => setTimeout(r, 100));
     }
+    await quiet();
+  };
+
+  /** Until every message has reached COMPLETED or FAILED (at most 10 s; a test that expects otherwise asserts it). */
+  const quiet = async () => {
+    const end = Date.now() + 10_000;
+    while (Date.now() < end) {
+      await dispatcher.dispatchBatch();
+      const open = await prisma.outboxEvent.count({
+        where: { status: { in: ['PENDING', 'DISPATCHED', 'PROCESSING'] } },
+      });
+      if (open === 0) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
   };
   const execs = () => prisma.workflowExecution.findMany();
   const estimate = async (id: string) =>
@@ -141,7 +155,7 @@ describe('Workflow runner with the Phase 9 worker (e2e)', () => {
     const run = await prisma.outboxEvent.findFirstOrThrow({
       where: { type: 'workflow.execution.run' },
     });
-    expect(run).toMatchObject({ status: 'DISPATCHED', lastError: null, attempts: 2 });
+    expect(run).toMatchObject({ status: 'COMPLETED', lastError: null, attempts: 2 });
   });
 
   it('after the last attempt the run is FAILED (kept for a manual retry) and the job is not left failing', async () => {
@@ -161,7 +175,7 @@ describe('Workflow runner with the Phase 9 worker (e2e)', () => {
     const run = await prisma.outboxEvent.findFirstOrThrow({
       where: { type: 'workflow.execution.run' },
     });
-    expect(run.status).toBe('DISPATCHED');
+    expect(run.status).toBe('COMPLETED');
   });
 
   it('does not retry a permanent failure', async () => {

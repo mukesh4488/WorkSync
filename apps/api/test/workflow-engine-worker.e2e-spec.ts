@@ -83,6 +83,20 @@ describe('Workflow engine with the Phase 9 worker (e2e)', () => {
       await dispatcher.dispatchBatch();
       await new Promise((r) => setTimeout(r, 150));
     }
+    await quiet();
+  };
+
+  /** Until every message has reached COMPLETED or FAILED (at most 10 s; a test that expects otherwise asserts it). */
+  const quiet = async () => {
+    const end = Date.now() + 10_000;
+    while (Date.now() < end) {
+      await dispatcher.dispatchBatch();
+      const open = await prisma.outboxEvent.count({
+        where: { status: { in: ['PENDING', 'DISPATCHED', 'PROCESSING'] } },
+      });
+      if (open === 0) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
   };
 
   it('turns a real task change into executions that are queued and run to the end', async () => {
@@ -97,7 +111,7 @@ describe('Workflow engine with the Phase 9 worker (e2e)', () => {
     expect(await prisma.outboxEvent.count({ where: { status: 'FAILED' } })).toBe(0);
     expect(await prisma.outboxEvent.count({ where: { status: 'PENDING' } })).toBe(0);
     // the event, and the two execution jobs, all went through the queue
-    expect(await prisma.outboxEvent.count({ where: { status: 'DISPATCHED' } })).toBe(1 + 2);
+    expect(await prisma.outboxEvent.count({ where: { status: 'COMPLETED' } })).toBe(1 + 2);
   });
 
   it('makes no executions for a disabled or foreign workflow, and still finishes the event', async () => {
@@ -105,7 +119,7 @@ describe('Workflow engine with the Phase 9 worker (e2e)', () => {
     await mkTask(w.member, w.org.id, project.id);
     await settle();
     expect(await execs()).toHaveLength(0);
-    expect((await eventRow()).status).toBe('DISPATCHED');
+    expect((await eventRow()).status).toBe('COMPLETED');
     expect((await eventRow()).lastError).toBeNull();
   });
 
@@ -154,7 +168,7 @@ describe('Workflow engine with the Phase 9 worker (e2e)', () => {
     expect((await execs()).map((r) => r.workflowId).sort()).toEqual([a.id, b.id].sort());
     expect(failures).toBe(1);
     expect(await prisma.outboxEvent.count({ where: { type: 'workflow.execution.run' } })).toBe(2);
-    expect((await eventRow()).status).toBe('DISPATCHED');
+    expect((await eventRow()).status).toBe('COMPLETED');
   });
 
   it('marks the event FAILED after the last attempt, but the workflow that worked still ran', async () => {

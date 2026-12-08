@@ -62,9 +62,11 @@ describe('Task events and the worker (e2e)', () => {
     );
     await until(
       async () =>
-        (await prisma.outboxEvent.count({ where: { lastError: null, attempts: 1 } })) === 4,
+        (await prisma.outboxEvent.count({
+          where: { status: 'COMPLETED', lastError: null, attempts: 1 },
+        })) === 4,
     );
-    expect(await prisma.outboxEvent.count({ where: { status: 'DISPATCHED' } })).toBe(4);
+    expect(await prisma.outboxEvent.count({ where: { status: 'COMPLETED' } })).toBe(4);
     expect(await prisma.outboxEvent.count({ where: { status: 'FAILED' } })).toBe(0);
   });
 });

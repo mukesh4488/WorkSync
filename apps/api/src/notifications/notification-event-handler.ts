@@ -28,7 +28,9 @@ const failedPayload = z.strictObject({ workflowId: z.uuid(), executionId: z.uuid
 /**
  * Turns the two outbox messages into notifications. The notification is saved in one
  * transaction; the live hint is sent only AFTER it commits. Delivery is "at least once", so a
- * repeat finds the same notification key and does nothing (and announces nothing).
+ * repeat finds the same notification key and does nothing (and announces nothing). The last
+ * statement of the transaction is the fence (ADR-040): a run that no longer owns the message rolls
+ * back and writes nothing, whatever the dedupe key says.
  */
 @Injectable()
 export class NotificationEventHandler implements OnModuleInit {
@@ -58,15 +60,18 @@ export class NotificationEventHandler implements OnModuleInit {
         where: { id: p.taskId, projectId: p.projectId, organizationId: message.organizationId },
         select: { id: true },
       });
-      if (!task) return null;
-      return this.notifications.notify(tx, {
-        organizationId: message.organizationId,
-        recipientId: p.recipientId,
-        actorId: p.actorId,
-        type: 'TASK_ASSIGNED',
-        ref: { taskId: p.taskId, projectId: p.projectId },
-        dedupeKey: `task_assigned:${message.id}`,
-      });
+      const made = task
+        ? await this.notifications.notify(tx, {
+            organizationId: message.organizationId,
+            recipientId: p.recipientId,
+            actorId: p.actorId,
+            type: 'TASK_ASSIGNED',
+            ref: { taskId: p.taskId, projectId: p.projectId },
+            dedupeKey: `task_assigned:${message.id}`,
+          })
+        : null;
+      await message.fence?.assertOwned(tx); // last statement: commit only while this run owns the message
+      return made;
     });
     await this.notifications.announce([created]);
   }
@@ -89,14 +94,20 @@ export class NotificationEventHandler implements OnModuleInit {
         },
         select: { id: true },
       });
-      if (!found) return null;
+      if (!found) {
+        await message.fence?.assertOwned(tx);
+        return null;
+      }
       const seen = await tx.channelMember.findFirst({
         where: { channelId: p.channelId, userId: p.recipientId },
         select: { role: true },
       });
       // Private channels and direct messages need membership. (Mentions only ever name members.)
-      if (!seen) return null;
-      return this.notifications.notify(tx, {
+      if (!seen) {
+        await message.fence?.assertOwned(tx);
+        return null;
+      }
+      const made = await this.notifications.notify(tx, {
         organizationId: message.organizationId,
         recipientId: p.recipientId,
         actorId: p.actorId,
@@ -104,6 +115,8 @@ export class NotificationEventHandler implements OnModuleInit {
         ref: { channelId: p.channelId, messageId: p.messageId },
         dedupeKey: `chat_mention:${p.messageId}:${p.recipientId}`,
       });
+      await message.fence?.assertOwned(tx);
+      return made;
     });
     await this.notifications.announce([created]);
   }
@@ -122,7 +135,10 @@ export class NotificationEventHandler implements OnModuleInit {
       });
       // Only a finished, failed run notifies (a run that was retried by hand in the meantime
       // is no longer news).
-      if (!run || run.status !== 'FAILED') return;
+      if (!run || run.status !== 'FAILED') {
+        await message.fence?.assertOwned(tx);
+        return;
+      }
       const creator = run.workflow.createdById;
       const member = await tx.organizationMember.findUnique({
         where: {
@@ -131,7 +147,10 @@ export class NotificationEventHandler implements OnModuleInit {
         select: { role: true },
       });
       // Failures are for people who can still manage workflows.
-      if (!member || !roleHasPermission(member.role, Permission.WORKFLOW_MANAGE)) return;
+      if (!member || !roleHasPermission(member.role, Permission.WORKFLOW_MANAGE)) {
+        await message.fence?.assertOwned(tx);
+        return;
+      }
       created.push(
         await this.notifications.notify(tx, {
           organizationId: message.organizationId,
@@ -142,6 +161,7 @@ export class NotificationEventHandler implements OnModuleInit {
           dedupeKey: `workflow_failed:${message.id}`,
         }),
       );
+      await message.fence?.assertOwned(tx);
     });
     await this.notifications.announce(created);
   }

@@ -83,8 +83,10 @@ describe('Outbox and background worker (e2e, real Redis)', () => {
       payload: { hello: 'world' },
       attempt: 1,
     });
+    // the handler has run; the worker writes COMPLETED a moment after it returns
+    await until(async () => (await row(e.id)).status === 'COMPLETED');
     const after = await row(e.id);
-    expect(after).toMatchObject({ status: 'DISPATCHED', attempts: 1, lastError: null });
+    expect(after).toMatchObject({ status: 'COMPLETED', attempts: 1, lastError: null });
     expect(after.dispatchedAt).not.toBeNull();
   });
 
@@ -135,7 +137,7 @@ describe('Outbox and background worker (e2e, real Redis)', () => {
     await until(() => calls === 3);
     await until(async () => (await row(e.id)).lastError === null);
     expect(seen.map((m) => m.attempt)).toEqual([1, 2, 3]);
-    expect(await row(e.id)).toMatchObject({ status: 'DISPATCHED', attempts: 3, lastError: null });
+    expect(await row(e.id)).toMatchObject({ status: 'COMPLETED', attempts: 3, lastError: null });
   });
 
   it('marks a message FAILED, with the reason, after the last attempt', async () => {
@@ -176,7 +178,8 @@ describe('Outbox and background worker (e2e, real Redis)', () => {
     const good = await add({ payload: { bad: false } });
     await dispatcher.dispatchBatch();
     await until(async () => (await row(bad.id)).status === 'FAILED');
-    expect((await row(good.id)).status).toBe('DISPATCHED');
+    await until(async () => (await row(good.id)).status === 'COMPLETED');
+    expect((await row(good.id)).status).toBe('COMPLETED');
     expect((await row(good.id)).lastError).toBeNull();
   });
 
@@ -284,7 +287,7 @@ describe('Outbox and background worker (e2e, real Redis)', () => {
     dispatcher.startBackground();
     try {
       await until(() => seen.length === 1);
-      await until(async () => (await row(e.id)).status === 'DISPATCHED');
+      await until(async () => (await row(e.id)).status === 'COMPLETED');
     } finally {
       dispatcher.stop();
       config.pollMs = 1000;

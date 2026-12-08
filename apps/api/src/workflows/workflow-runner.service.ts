@@ -15,7 +15,7 @@ import {
   NOTIFY_WORKFLOW_FAILED,
   type NotifyWorkflowFailedPayload,
 } from '../notifications/notification-events';
-import type { OutboxMessage } from '../queue/outbox-handlers';
+import type { OutboxFence, OutboxMessage } from '../queue/outbox-handlers';
 import { OutboxService } from '../queue/outbox.service';
 import { QueueConfig } from '../queue/queue.config';
 import { OrgChangeRelay } from '../realtime/org-change-relay';
@@ -68,7 +68,8 @@ function safeOutcome(result: ActionResult | void): Prisma.InputJsonValue | undef
  * action runs inside a savepoint: if it fails, only that action is undone; the steps before it, their
  * log lines and the step counter are kept and saved. The action's own changes, its log line and the
  * advanced step counter are committed together, so a crash at any moment leaves either all of a
- * step or none of it. A step that succeeded is never run again.
+ * step or none of it. The last statement of the transaction is the fence: a run that no longer owns
+ * its outbox message commits nothing. A step that succeeded is never run again.
  */
 @Injectable()
 export class WorkflowRunner {
@@ -93,6 +94,7 @@ export class WorkflowRunner {
       p.executionId,
       p.workflowId,
       message.attempt,
+      message.fence,
     );
     if (outcome.kind === 'retry') throw new Error(outcome.error); // the queue retries with backoff
     return outcome;
@@ -103,6 +105,7 @@ export class WorkflowRunner {
     executionId: string,
     workflowId: string,
     messageAttempt: number,
+    fence?: OutboxFence,
   ): Promise<RunOutcome> {
     const touched = new Map<string, string>(); // task id -> project id, for refresh hints
     const outcome = await this.prisma.$transaction(async (tx) => {
@@ -122,7 +125,11 @@ export class WorkflowRunner {
       if (execution.workflowId !== workflowId) {
         throw new UnrecoverableError('The message names a different workflow than its execution');
       }
-      return this.execute(tx, execution, messageAttempt, touched);
+      const result = await this.execute(tx, execution, messageAttempt, touched);
+      // The last statement before the commit (ADR-040): a run that no longer owns the outbox message
+      // rolls back the whole run, the step log and the status change included.
+      await fence?.assertOwned(tx);
+      return result;
     }, RUN_TRANSACTION);
     await this.announce(organizationId, touched);
     if (outcome.kind === 'busy') this.log.debug(`Execution ${executionId} is running elsewhere`);
