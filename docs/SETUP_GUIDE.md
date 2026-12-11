@@ -290,12 +290,12 @@ To inspect failures in the database: `SELECT id, type, status, attempts, "lastEr
 
 All commands: `docker compose --env-file .env.production -f docker-compose.prod.yml run --rm backup <command>`.
 
-| Command                      | What it does                                                                                                                                                                                                                                                                                                     |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list`                       | The backups in the destination: `complete`, `incomplete` (a failed run; unused) or `invalid` (a manifest that does not authenticate; says why).                                                                                                                                                                  |
-| `verify [id\|latest]`        | Downloads a backup and proves it: sizes, checksums, authentication of every encrypted frame, size and checksum of the contents.                                                                                                                                                                                  |
-| `status [--max-age-hours N]` | Exit 1 if the newest complete backup is older than `N` hours (default `BACKUP_MAX_AGE_HOURS`, 26). Use it in your monitoring. The `backup` container reports `unhealthy` at the same age (`docker compose ps`).                                                                                                  |
-| `retention-plan`             | Shows which backups the policy (7 daily + 4 weekly) keeps and which it would remove. **It deletes nothing, and nothing in this tool deletes a backup yet** (M3). Until then the destination grows by one backup a day: size it, or add a lifecycle rule of your provider that expires files after, say, 35 days. |
+| Command                      | What it does                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list`                       | The backups in the destination: `complete`, `incomplete` (a failed run; unused) or `invalid` (a manifest that does not authenticate; says why).                                                                                                                                                                                                    |
+| `verify [id\|latest]`        | Downloads a backup and proves it: sizes, checksums, authentication of every encrypted frame, size and checksum of the contents.                                                                                                                                                                                                                    |
+| `status [--max-age-hours N]` | Exit 1 if the newest complete backup is older than `N` hours (default `BACKUP_MAX_AGE_HOURS`, 26). Use it in your monitoring. The `backup` container reports `unhealthy` at the same age (`docker compose ps`).                                                                                                                                    |
+| `retention-plan`             | Shows which backups the policy (7 daily + 4 weekly) keeps and which it would remove. **It deletes nothing, and nothing in this tool deletes a backup** (backup-file pruning is deferred, ADR-041). Until then the destination grows by one backup a day: size it, or add a lifecycle rule of your provider that expires files after, say, 35 days. |
 
 Check a backup you have not looked at for a while with `verify latest`, and **practise a restore regularly** (below).
 
@@ -327,6 +327,33 @@ Check a backup you have not looked at for a while with `verify latest`, and **pr
 **If something fails.** The tool tells you which stage: _verification failed_: the backup is damaged or the key is wrong, nothing was changed, pick another id (`restore` never falls back silently: `latest` fails if the newest backup is damaged); _target not empty_: you are aiming at data you did not mean to replace (the flags `--allow-non-empty`, and for the stack's own database or bucket also `--replace-live-data`, exist for a deliberate replacement; stop the application first); _database restore failed_: the database was **not** changed (single transaction), fix the cause and run again; _file restore failed after the database was restored_: run the same command with `--only files --allow-non-empty --replace-live-data` (adds or overwrites files, deletes none, safe to repeat).
 
 **Never test a restore on production.** Use a second stack: `infrastructure/backup/drill/restore-drill.sh all` builds one, restores into it and compares everything (needs Docker, Playwright's Chromium and about four minutes; it generates its own throw-away secrets and a second MinIO as the offsite destination, and removes everything afterwards). Evidence of the 2026-12-07 run: `docs/backup-drills/2026-12-07-m2/` (and the repeat on the patched image: `docs/backup-drills/2026-12-07-m2-followup/drill-rerun/`).
+
+## 3g. Data retention (Phase 16 M3, ADR-041; step S2: completed outbox rows can be pruned, off by default, and nothing runs it yet)
+
+Some tables only grow: finished outbox messages and old refresh tokens. ADR-041 sets what may be pruned and when; **today (step S2) only finished outbox messages can be pruned, only when you switch deletion on, and nothing starts a run yet** (no schedule, no command; that is step S4). Refresh tokens are not pruned yet (step S3). What will be pruned, once the later steps are approved and switched on:
+
+| Data                                                                                            | Rule (approved)                                                                                                                           |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Outbox messages                                                                                 | Only `COMPLETED` ones, and only when finished more than 30 days ago. `PENDING`, `DISPATCHED`, `PROCESSING` and `FAILED` are never pruned. |
+| Refresh tokens                                                                                  | A whole family, only when **every** token in it has been expired for more than 30 days.                                                   |
+| Audit logs                                                                                      | Kept indefinitely.                                                                                                                        |
+| Everything else (`github_events`, `workflow_executions`, notifications, activity, backup files) | Not pruned; deferred. They keep growing.                                                                                                  |
+
+Settings (all optional; the values shown are the defaults; the periods can be lengthened but not set below 7 days):
+
+```
+RETENTION_OUTBOX_COMPLETED_DAYS=30
+RETENTION_REFRESH_GRACE_DAYS=30
+RETENTION_BATCH_SIZE=1000
+RETENTION_MAX_ROWS_PER_RUN=10000
+RETENTION_DELETE_ENABLED=false
+```
+
+Refresh-token families are always handled **whole**: a family that does not fit into what is left of a run is left for a later run, and a family larger than `RETENTION_MAX_ROWS_PER_RUN` is never pruned (it is reported as oversized; a person must decide, for example by raising the cap, up to 100,000). A run never removes more than `RETENTION_MAX_ROWS_PER_RUN` rows in total.
+
+Retention must not overlap a backup or a restore, so it looks at the database's sessions for `pg_dump` and `pg_restore`. If the application connects with a restricted database role (not a superuser), grant it `pg_read_all_stats` (`GRANT pg_read_all_stats TO <role>;`, read-only statistics): without it, any session of another role makes the answer "unknown" and retention would apply nothing until that session ends. The shipped compose files use one role for the application and the backup, which sees everything.
+
+**`RETENTION_DELETE_ENABLED`** is the switch for deletion. It is `false` unless it is exactly `true`; any other value (`yes`, `1`, `TRUE`, an empty value) stops the application at start-up, so a typo cannot turn deletion on. It is read once, when the process starts. With it off, a request to delete is refused and recorded. With it on, a deleting run removes only `COMPLETED` outbox rows older than `RETENTION_OUTBOX_COMPLETED_DAYS` (exactly that age is kept), at most `RETENTION_BATCH_SIZE` per statement and `RETENTION_MAX_ROWS_PER_RUN` per run; it writes a `started` audit entry before the first delete (and deletes nothing if that cannot be written), checks for a running `pg_dump` or `pg_restore` before the run and between batches (it stops when it sees one or cannot tell), and writes a final entry. Every run (counting or deleting) writes `retention.run` entries to the audit log with counts and settings only; they hold no organization, user, id or message content. A deleted row can only come back from a backup. **Do not switch deletion on in a deployment until a backup and a restore have been verified, and the backup-side coordination (step S4) exists:** a run must never overlap a backup or a restore, and two runs at once are not prevented until then.
 
 ## 4. AI setup (optional)
 

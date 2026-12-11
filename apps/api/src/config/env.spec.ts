@@ -126,3 +126,59 @@ describe('TRUST_PROXY', () => {
     }
   });
 });
+
+describe('retention settings (ADR-041)', () => {
+  it('default to the approved values: 30 days, 30 days, 1,000 per batch, 10,000 per run', () => {
+    const env = validateEnv(valid);
+    expect(env.RETENTION_OUTBOX_COMPLETED_DAYS).toBe(30);
+    expect(env.RETENTION_REFRESH_GRACE_DAYS).toBe(30);
+    expect(env.RETENTION_BATCH_SIZE).toBe(1000);
+    expect(env.RETENTION_MAX_ROWS_PER_RUN).toBe(10000);
+  });
+
+  it('can be lengthened, but a period shorter than a week is refused', () => {
+    expect(
+      validateEnv({ ...valid, RETENTION_OUTBOX_COMPLETED_DAYS: '90' })
+        .RETENTION_OUTBOX_COMPLETED_DAYS,
+    ).toBe(90);
+    expect(() => validateEnv({ ...valid, RETENTION_OUTBOX_COMPLETED_DAYS: '6' })).toThrow(
+      /RETENTION_OUTBOX_COMPLETED_DAYS/,
+    );
+    expect(() => validateEnv({ ...valid, RETENTION_REFRESH_GRACE_DAYS: '0' })).toThrow(
+      /RETENTION_REFRESH_GRACE_DAYS/,
+    );
+  });
+
+  it('keep the batch and the run cap inside their bounds, the cap never below one batch', () => {
+    expect(() => validateEnv({ ...valid, RETENTION_BATCH_SIZE: '0' })).toThrow(
+      /RETENTION_BATCH_SIZE/,
+    );
+    expect(() => validateEnv({ ...valid, RETENTION_BATCH_SIZE: '5001' })).toThrow(
+      /RETENTION_BATCH_SIZE/,
+    );
+    expect(() => validateEnv({ ...valid, RETENTION_MAX_ROWS_PER_RUN: '100001' })).toThrow(
+      /RETENTION_MAX_ROWS_PER_RUN/,
+    );
+    expect(() =>
+      validateEnv({ ...valid, RETENTION_BATCH_SIZE: '2000', RETENTION_MAX_ROWS_PER_RUN: '1999' }),
+    ).toThrow(/at least RETENTION_BATCH_SIZE/);
+  });
+
+  it('keep deletion OFF by default: only the exact word true switches it on', () => {
+    expect(validateEnv(valid).RETENTION_DELETE_ENABLED).toBe('false');
+    expect(
+      validateEnv({ ...valid, RETENTION_DELETE_ENABLED: 'false' }).RETENTION_DELETE_ENABLED,
+    ).toBe('false');
+    expect(
+      validateEnv({ ...valid, RETENTION_DELETE_ENABLED: 'true' }).RETENTION_DELETE_ENABLED,
+    ).toBe('true');
+  });
+
+  it('refuse any other spelling of the deletion switch at start-up (no guessing, no typo turns it on)', () => {
+    for (const bad of ['yes', '1', 'on', 'TRUE', 'True', ' true', 'enabled', '']) {
+      expect(() => validateEnv({ ...valid, RETENTION_DELETE_ENABLED: bad })).toThrow(
+        /RETENTION_DELETE_ENABLED/,
+      );
+    }
+  });
+});

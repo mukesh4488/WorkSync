@@ -1,0 +1,139 @@
+/**
+ * The retention rules as plain functions and constants (ADR-041). Nothing here touches a database,
+ * a clock or a file: it is the written-down policy, so it can be tested to the second.
+ *
+ * What may be pruned (and nothing else, ever, by this feature):
+ *   - outbox rows with status COMPLETED whose `completedAt` is older than the outbox period;
+ *   - a refresh-token FAMILY in which every token has been expired for longer than the grace period.
+ * Never pruned: PENDING, DISPATCHED, PROCESSING and FAILED outbox rows (any age), audit logs, and
+ * every other table (github_events, workflow_executions, notifications, activities, backups: deferred).
+ *
+ * Every comparison is strict ("older than"): a row exactly on the boundary is kept. The cutoff is
+ * `now - N days` where `now` is the DATABASE's clock, read once per run by the caller; a day is 24 hours.
+ */
+
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The approved defaults (ADR-037 decision 5, ADR-041). */
+export const RETENTION_DEFAULTS = {
+  outboxCompletedDays: 30,
+  refreshTokenGraceDays: 30,
+  batchSize: 1_000,
+  maxRowsPerRun: 10_000,
+} as const;
+
+/** The most a setting can be moved: the periods may be lengthened but never made dangerously short. */
+export const RETENTION_BOUNDS = {
+  minDays: 7,
+  maxDays: 3_650,
+  minBatchSize: 1,
+  maxBatchSize: 5_000,
+  maxRowsCeiling: 100_000,
+} as const;
+
+export interface RetentionSettings {
+  /** COMPLETED outbox rows older than this many days are eligible. */
+  outboxCompletedDays: number;
+  /** A refresh-token family is eligible when all its tokens expired more than this many days ago. */
+  refreshTokenGraceDays: number;
+  /** Most rows deleted by one statement (apply only; the dry run reports how many batches it would take). */
+  batchSize: number;
+  /** Most rows deleted by one run, in total over all tables. */
+  maxRowsPerRun: number;
+}
+
+/** `dry-run` counts and reports. `apply` deletes (not available in S1: it is refused). */
+export type RetentionMode = 'dry-run' | 'apply';
+
+export const OUTBOX_PRUNABLE_STATUS = 'COMPLETED' as const;
+
+/** The instant `days` days before `now` (24-hour days). Rows strictly older than it are eligible. */
+export function cutoffFor(now: Date, days: number): Date {
+  if (!Number.isFinite(now.getTime())) throw new RangeError('now must be a valid date');
+  if (!Number.isInteger(days) || days < RETENTION_BOUNDS.minDays) {
+    throw new RangeError(
+      `retention period must be a whole number of at least ${RETENTION_BOUNDS.minDays} days`,
+    );
+  }
+  return new Date(now.getTime() - days * DAY_MS);
+}
+
+/**
+ * The outbox rule. Only a COMPLETED row with a recorded completion time strictly before the cutoff.
+ * A null `completedAt` is never eligible (we cannot say how old it is), and neither is any status
+ * other than COMPLETED, however old.
+ */
+export function isOutboxRowPrunable(
+  row: { status: string; completedAt: Date | null },
+  cutoff: Date,
+): boolean {
+  return (
+    row.status === OUTBOX_PRUNABLE_STATUS &&
+    row.completedAt !== null &&
+    row.completedAt.getTime() < cutoff.getTime()
+  );
+}
+
+/**
+ * The refresh-token rule, for one family: given the expiry of EVERY token in it. An empty family
+ * is not a family. One live (or recently expired) token keeps the whole family.
+ */
+export function isRefreshFamilyPrunable(expiries: readonly Date[], cutoff: Date): boolean {
+  return expiries.length > 0 && expiries.every((e) => e.getTime() < cutoff.getTime());
+}
+
+export interface TablePlan {
+  /** Rows that meet the rule right now. */
+  eligible: number;
+  /** Rows a run would delete now (never more than the share of the run cap). */
+  wouldDelete: number;
+  /** How many batches that is. */
+  batches: number;
+}
+
+function plan(eligible: number, allowed: number, batchSize: number): TablePlan {
+  const wouldDelete = Math.max(0, Math.min(eligible, allowed));
+  return { eligible, wouldDelete, batches: Math.ceil(wouldDelete / batchSize) };
+}
+
+/**
+ * Splits the run cap between the two tables so neither can starve the other: each may use half, and
+ * what one does not need goes to the other. `eligible*` are row counts (tokens, for refresh tokens).
+ */
+export function planRun(
+  eligibleOutbox: number,
+  eligibleTokens: number,
+  settings: Pick<RetentionSettings, 'batchSize' | 'maxRowsPerRun'>,
+): { outbox: TablePlan; refreshTokens: TablePlan } {
+  const { batchSize, maxRowsPerRun } = settings;
+  if (!Number.isInteger(batchSize) || batchSize < 1) throw new RangeError('invalid batch size');
+  if (!Number.isInteger(maxRowsPerRun) || maxRowsPerRun < batchSize) {
+    throw new RangeError('the run cap must be at least one batch');
+  }
+  const half = Math.floor(maxRowsPerRun / 2);
+  // The outbox may use everything except what the tokens will use of their guaranteed half; the
+  // tokens then get what is left. Together never more than the cap.
+  const outboxAllowed = Math.min(eligibleOutbox, maxRowsPerRun - Math.min(eligibleTokens, half));
+  const tokenAllowed = Math.min(eligibleTokens, maxRowsPerRun - outboxAllowed);
+  return {
+    outbox: plan(eligibleOutbox, outboxAllowed, batchSize),
+    refreshTokens: plan(eligibleTokens, tokenAllowed, batchSize),
+  };
+}
+
+export type CoordinationState = 'clear' | 'busy' | 'unknown';
+
+/**
+ * Whether a backup or restore may be running against this database (ADR-041, decision 11, layer b).
+ * `tools` = sessions of this database whose application name is pg_dump or pg_restore;
+ * `unreadable` = sessions this role may not look into. Anything found, or anything unreadable,
+ * is not "clear": apply must not run.
+ */
+export function evaluateCoordination(found: {
+  tools: number;
+  unreadable: number;
+}): CoordinationState {
+  if (found.tools > 0) return 'busy';
+  if (found.unreadable > 0) return 'unknown';
+  return 'clear';
+}

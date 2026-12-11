@@ -53,6 +53,20 @@ export const envSchema = z
       .min(32, 'REFRESH_RECOVERY_SECRET must be at least 32 characters')
       .optional(),
     COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+    // Data retention (ADR-041). The periods may be lengthened, not made shorter than a week.
+    /** COMPLETED outbox rows older than this many days may be pruned (never any other status). */
+    RETENTION_OUTBOX_COMPLETED_DAYS: z.coerce.number().int().min(7).max(3650).default(30),
+    /** A refresh-token family may be pruned once every token in it has been expired this many days. */
+    RETENTION_REFRESH_GRACE_DAYS: z.coerce.number().int().min(7).max(3650).default(30),
+    /** Most rows removed by one statement. */
+    RETENTION_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(1000),
+    /** Most rows removed by one run, over all tables. */
+    RETENTION_MAX_ROWS_PER_RUN: z.coerce.number().int().min(1).max(100000).default(10000),
+    /**
+     * Deletion switch (ADR-041). OFF unless this is exactly `true`: any other word is refused at start-up,
+     * so a typo can never turn deletion on (or silently leave a wanted setting off).
+     */
+    RETENTION_DELETE_ENABLED: z.enum(['true', 'false']).default('false'),
     /** Port of the background worker's health endpoint (GET /health). 0 switches it off. */
     WORKER_HEALTH_PORT: z.coerce.number().int().min(0).max(65535).default(4002),
     /** Address it listens on. Inside a container the health check runs there, so loopback is enough. */
@@ -115,6 +129,13 @@ export const envSchema = z
     AI_ORG_REQUESTS_PER_HOUR: z.coerce.number().int().min(1).max(100_000).default(200),
   })
   .superRefine((env, ctx) => {
+    if (env.RETENTION_MAX_ROWS_PER_RUN < env.RETENTION_BATCH_SIZE) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RETENTION_MAX_ROWS_PER_RUN'],
+        message: 'RETENTION_MAX_ROWS_PER_RUN must be at least RETENTION_BATCH_SIZE',
+      });
+    }
     if (env.S3_ENDPOINT && (!env.S3_ACCESS_KEY || !env.S3_SECRET_KEY)) {
       ctx.addIssue({
         code: 'custom',

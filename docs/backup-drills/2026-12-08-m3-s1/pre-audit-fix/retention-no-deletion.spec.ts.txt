@@ -1,0 +1,60 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/**
+ * Step S1 of ADR-041 contains NO deletion. This reads the source of the retention module (not the
+ * tests) and fails if it ever gains a way to delete or change data, or reads the application's own
+ * clock for a decision. It is a guard, not a proof: the real proof is the e2e test that the data is
+ * identical afterwards and that PostgreSQL rejects writes inside the counting transaction.
+ * When S2 adds deletion, THIS TEST MUST BE REPLACED on purpose, not edited around.
+ */
+const DIR = __dirname;
+const sources = readdirSync(DIR)
+  .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
+  .map((f) => ({ file: f, text: readFileSync(join(DIR, f), 'utf8') }));
+
+/** Code without comments, so a word in an explanation is not mistaken for a statement. */
+const code = (text: string) =>
+  text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+describe('retention module, step S1: no deletion and no application clock', () => {
+  it('has source files to check', () => {
+    expect(sources.map((s) => s.file).sort()).toEqual([
+      'retention-policy.ts',
+      'retention.config.ts',
+      'retention.module.ts',
+      'retention.service.ts',
+    ]);
+  });
+
+  it.each(sources)('$file contains no Prisma write call except the audit entry', ({ text }) => {
+    const calls = [
+      ...code(text).matchAll(
+        /\.(delete|deleteMany|update|updateMany|upsert|create|createMany)\s*\(/g,
+      ),
+    ].map((m) => m[0]);
+    expect(calls.filter((c) => !c.startsWith('.create'))).toEqual([]);
+    // The single permitted write is the audit entry.
+    const creates = [...code(text).matchAll(/(\w+(?:\.\w+)*)\.create\s*\(/g)].map((m) => m[1]);
+    expect(creates.every((c) => c?.endsWith('auditLog'))).toBe(true);
+  });
+
+  it.each(sources)('$file contains no data-changing SQL', ({ text }) => {
+    expect(code(text)).not.toMatch(
+      /\b(DELETE|UPDATE|INSERT|TRUNCATE|DROP|ALTER|CREATE|GRANT|REVOKE)\b/,
+    );
+  });
+
+  it.each(sources)('$file runs raw SQL only as queries or SET statements', ({ text }) => {
+    const unsafe = [
+      ...code(text).matchAll(/\$executeRaw(?:Unsafe)?\s*\(\s*(['"`])([^'"`]*)\1/g),
+    ].map((m) => m[2]);
+    expect(unsafe.every((sql) => /^\s*SET\b/i.test(sql ?? ''))).toBe(true);
+    expect(code(text)).not.toMatch(/\$executeRaw`/);
+  });
+
+  it.each(sources)('$file never reads the application clock for a decision', ({ text }) => {
+    expect(code(text)).not.toMatch(/\bnew Date\(\s*\)/);
+    expect(code(text)).not.toMatch(/Date\.now\(\)/);
+  });
+});

@@ -1,0 +1,56 @@
+import type { Prisma } from '@worksync/database';
+
+/** The shape of what `PrismaService.$transaction` needs here (a test can hand in anything with it). */
+export interface Transactional {
+  $transaction<T>(
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    options?: { timeout?: number },
+  ): Promise<T>;
+}
+
+/**
+ * THE ONLY place in the application that deletes outbox rows (ADR-041, decision 1; step S2).
+ *
+ * One batch, one statement, one short transaction. A row goes only if it is COMPLETED and its
+ * `completedAt` is strictly before `cutoff` (a row exactly on the cutoff stays; PENDING, DISPATCHED,
+ * PROCESSING and FAILED rows, and rows without a completion time, can never match). The condition is
+ * stated twice, in the inner selection and again in the DELETE, so the row is checked when it is
+ * removed and not only when it was picked. `FOR UPDATE SKIP LOCKED` leaves alone any row another
+ * transaction is touching at that moment (the next run takes it), and `LIMIT` caps the statement.
+ *
+ * Selection is by status and age ONLY: no organization, no user, no payload is read or compared, and
+ * nothing is returned but the number of rows removed. A COMPLETED row is final: no worker path claims,
+ * renews, releases or completes it again (every one of those writes requires PENDING, DISPATCHED or
+ * PROCESSING), so removing it cannot disturb a lease or a fence (ADR-040).
+ *
+ * `cutoff` is derived by the caller from the database's clock; this function reads no clock. Plan
+ * analysis (EXPLAIN ANALYZE on 2.4 million rows) found this form needs no new index: see
+ * docs/backup-drills/2026-12-08-m3-s2/.
+ */
+export async function pruneCompletedOutboxBatch(
+  db: Transactional,
+  cutoff: Date,
+  limit: number,
+): Promise<number> {
+  if (!Number.isInteger(limit) || limit < 1)
+    throw new RangeError('limit must be a positive integer');
+  if (!Number.isFinite(cutoff.getTime())) throw new RangeError('cutoff must be a valid date');
+  return db.$transaction(
+    async (tx) => {
+      // Bounded: a statement that runs long, or waits for a lock, fails instead of piling up.
+      await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '30s'");
+      await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '5s'");
+      return tx.$executeRaw`
+        DELETE FROM "outbox_events"
+        WHERE "id" IN (
+          SELECT "id" FROM "outbox_events"
+          WHERE "status" = 'COMPLETED'
+            AND "completedAt" < ${cutoff}::timestamptz
+          LIMIT ${limit}
+          FOR UPDATE SKIP LOCKED)
+        AND "status" = 'COMPLETED'
+        AND "completedAt" < ${cutoff}::timestamptz`;
+    },
+    { timeout: 60_000 },
+  );
+}

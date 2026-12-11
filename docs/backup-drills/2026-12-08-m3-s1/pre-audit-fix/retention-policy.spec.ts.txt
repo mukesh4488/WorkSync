@@ -1,0 +1,170 @@
+import {
+  DAY_MS,
+  RETENTION_BOUNDS,
+  RETENTION_DEFAULTS,
+  cutoffFor,
+  evaluateCoordination,
+  isOutboxRowPrunable,
+  isRefreshFamilyPrunable,
+  planRun,
+} from './retention-policy';
+
+const NOW = new Date('2026-12-08T12:00:00.000Z');
+const SECOND = 1000;
+const at = (offsetMs: number) => new Date(NOW.getTime() + offsetMs);
+
+describe('approved defaults (ADR-037 decision 5, ADR-041)', () => {
+  it('are 30 days, 30 days, 1,000 per batch and 10,000 per run', () => {
+    expect(RETENTION_DEFAULTS).toEqual({
+      outboxCompletedDays: 30,
+      refreshTokenGraceDays: 30,
+      batchSize: 1000,
+      maxRowsPerRun: 10000,
+    });
+  });
+});
+
+describe('cutoffFor', () => {
+  it('is exactly N 24-hour days before now', () => {
+    expect(cutoffFor(NOW, 30).getTime()).toBe(NOW.getTime() - 30 * DAY_MS);
+    expect(cutoffFor(NOW, 30).toISOString()).toBe('2026-11-08T12:00:00.000Z');
+  });
+
+  it('does not depend on daylight saving or the time zone of the process', () => {
+    const across = new Date('2026-03-30T00:30:00.000Z');
+    expect(cutoffFor(across, 30).toISOString()).toBe('2026-02-28T00:30:00.000Z');
+  });
+
+  it('refuses a period shorter than the minimum, a fraction, or an invalid date', () => {
+    expect(() => cutoffFor(NOW, RETENTION_BOUNDS.minDays - 1)).toThrow(RangeError);
+    expect(() => cutoffFor(NOW, 0)).toThrow(RangeError);
+    expect(() => cutoffFor(NOW, 30.5)).toThrow(RangeError);
+    expect(() => cutoffFor(NOW, Number.NaN)).toThrow(RangeError);
+    expect(() => cutoffFor(new Date('nope'), 30)).toThrow(RangeError);
+  });
+});
+
+describe('isOutboxRowPrunable (COMPLETED rows only, strictly older than the cutoff)', () => {
+  const cutoff = cutoffFor(NOW, 30);
+
+  it('prunes a COMPLETED row 30 days and one second old', () => {
+    expect(
+      isOutboxRowPrunable({ status: 'COMPLETED', completedAt: at(-30 * DAY_MS - SECOND) }, cutoff),
+    ).toBe(true);
+  });
+
+  it('keeps a COMPLETED row exactly 30 days old (the boundary is not eligible)', () => {
+    expect(
+      isOutboxRowPrunable({ status: 'COMPLETED', completedAt: at(-30 * DAY_MS) }, cutoff),
+    ).toBe(false);
+  });
+
+  it('keeps a COMPLETED row 30 days minus one second old', () => {
+    expect(
+      isOutboxRowPrunable({ status: 'COMPLETED', completedAt: at(-30 * DAY_MS + SECOND) }, cutoff),
+    ).toBe(false);
+  });
+
+  it('keeps a COMPLETED row with a null completedAt, however old the row is', () => {
+    expect(isOutboxRowPrunable({ status: 'COMPLETED', completedAt: null }, cutoff)).toBe(false);
+  });
+
+  it.each(['PENDING', 'DISPATCHED', 'PROCESSING', 'FAILED', 'completed', ''])(
+    'never prunes status %p, even if it has an ancient completedAt',
+    (status) => {
+      expect(isOutboxRowPrunable({ status, completedAt: at(-3650 * DAY_MS) }, cutoff)).toBe(false);
+      expect(isOutboxRowPrunable({ status, completedAt: null }, cutoff)).toBe(false);
+    },
+  );
+});
+
+describe('isRefreshFamilyPrunable (a family goes only when every token is past the grace period)', () => {
+  const cutoff = cutoffFor(NOW, 30);
+  const old = at(-31 * DAY_MS);
+
+  it('prunes a family whose tokens all expired more than 30 days ago', () => {
+    expect(
+      isRefreshFamilyPrunable([old, at(-40 * DAY_MS), at(-30 * DAY_MS - SECOND)], cutoff),
+    ).toBe(true);
+  });
+
+  it('keeps a family with one token exactly on the boundary', () => {
+    expect(isRefreshFamilyPrunable([old, at(-30 * DAY_MS)], cutoff)).toBe(false);
+  });
+
+  it('keeps a family with one token expired 30 days minus one second ago', () => {
+    expect(isRefreshFamilyPrunable([old, at(-30 * DAY_MS + SECOND)], cutoff)).toBe(false);
+  });
+
+  it('keeps a family that has a live (unexpired) token, however old the others are', () => {
+    expect(isRefreshFamilyPrunable([at(-400 * DAY_MS), at(14 * DAY_MS)], cutoff)).toBe(false);
+  });
+
+  it('is not eligible when it has no tokens at all', () => {
+    expect(isRefreshFamilyPrunable([], cutoff)).toBe(false);
+  });
+});
+
+describe('planRun (batch 1,000, run cap 10,000, shared between the two tables)', () => {
+  const settings = { batchSize: 1000, maxRowsPerRun: 10_000 };
+
+  it('plans nothing when nothing is eligible', () => {
+    expect(planRun(0, 0, settings)).toEqual({
+      outbox: { eligible: 0, wouldDelete: 0, batches: 0 },
+      refreshTokens: { eligible: 0, wouldDelete: 0, batches: 0 },
+    });
+  });
+
+  it('rounds batches up and stays under the cap', () => {
+    const p = planRun(2_500, 100, settings);
+    expect(p.outbox).toEqual({ eligible: 2500, wouldDelete: 2500, batches: 3 });
+    expect(p.refreshTokens).toEqual({ eligible: 100, wouldDelete: 100, batches: 1 });
+  });
+
+  it('never exceeds 10,000 rows in total, and gives each table half when both are large', () => {
+    const p = planRun(50_000, 50_000, settings);
+    expect(p.outbox.wouldDelete).toBe(5_000);
+    expect(p.refreshTokens.wouldDelete).toBe(5_000);
+    expect(p.outbox.wouldDelete + p.refreshTokens.wouldDelete).toBe(10_000);
+  });
+
+  it('gives a table what the other does not need (neither starves)', () => {
+    const a = planRun(50_000, 100, settings);
+    expect(a.outbox.wouldDelete).toBe(9_900);
+    expect(a.refreshTokens.wouldDelete).toBe(100);
+    const b = planRun(100, 50_000, settings);
+    expect(b.outbox.wouldDelete).toBe(100);
+    expect(b.refreshTokens.wouldDelete).toBe(9_900);
+  });
+
+  it('keeps the total within the cap for every combination of sizes', () => {
+    for (const o of [0, 1, 999, 1000, 4999, 5000, 5001, 9999, 10_000, 10_001, 123_456]) {
+      for (const t of [0, 1, 999, 1000, 4999, 5000, 5001, 9999, 10_000, 10_001, 123_456]) {
+        const p = planRun(o, t, settings);
+        expect(p.outbox.wouldDelete + p.refreshTokens.wouldDelete).toBeLessThanOrEqual(10_000);
+        expect(p.outbox.wouldDelete).toBeLessThanOrEqual(o);
+        expect(p.refreshTokens.wouldDelete).toBeLessThanOrEqual(t);
+        // Whatever fits is planned: nothing is left out while there is room.
+        expect(p.outbox.wouldDelete + p.refreshTokens.wouldDelete).toBe(Math.min(o + t, 10_000));
+      }
+    }
+  });
+
+  it('refuses a cap smaller than one batch and an invalid batch size', () => {
+    expect(() => planRun(1, 1, { batchSize: 1000, maxRowsPerRun: 999 })).toThrow(RangeError);
+    expect(() => planRun(1, 1, { batchSize: 0, maxRowsPerRun: 10 })).toThrow(RangeError);
+  });
+});
+
+describe('evaluateCoordination (backup or restore may be running)', () => {
+  it('is clear only when nothing is running and nothing is hidden', () => {
+    expect(evaluateCoordination({ tools: 0, unreadable: 0 })).toBe('clear');
+  });
+  it('is busy when a pg_dump or pg_restore session is found', () => {
+    expect(evaluateCoordination({ tools: 1, unreadable: 0 })).toBe('busy');
+    expect(evaluateCoordination({ tools: 2, unreadable: 3 })).toBe('busy');
+  });
+  it('is unknown, never clear, when a session cannot be inspected', () => {
+    expect(evaluateCoordination({ tools: 0, unreadable: 1 })).toBe('unknown');
+  });
+});

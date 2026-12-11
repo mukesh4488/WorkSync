@@ -22,6 +22,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { OrgChangeRelayModule } from './realtime/org-change-relay';
 import { RealtimeCoreModule } from './realtime/realtime.service';
 import { RealtimeModule } from './realtime/realtime.module';
+import { RetentionModule } from './retention/retention.module';
 import { ProjectsModule } from './projects/projects.module';
 import { StorageModule } from './storage/storage.module';
 import { TasksModule } from './tasks/tasks.module';
@@ -90,6 +91,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     GitHubModule,
     WorkflowsModule,
     NotificationsModule,
+    RetentionModule,
     RealtimeModule,
   ],
   controllers: [HealthController],

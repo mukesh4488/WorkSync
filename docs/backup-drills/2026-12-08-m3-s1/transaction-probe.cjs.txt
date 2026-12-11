@@ -1,0 +1,23 @@
+const { PrismaPg } = require('/home/user/WorkSync/node_modules/@prisma/adapter-pg');
+const db = require('/home/user/WorkSync/packages/database');
+const url = require('fs').readFileSync(process.argv[2], 'utf8').trim();
+(async () => {
+  const prisma = new db.PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+  // exactly what RetentionService does, then probes
+  const out = await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+    await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '30s'");
+    const iso = await tx.$queryRawUnsafe('SHOW transaction_isolation');
+    const ro = await tx.$queryRawUnsafe('SHOW transaction_read_only');
+    const st = await tx.$queryRawUnsafe('SHOW statement_timeout');
+    const tz0 = await tx.$queryRawUnsafe('SHOW timezone');
+    const d = new Date('2026-11-08T12:00:00.000Z');
+    const same = await tx.$queryRaw`SELECT ${d}::timestamptz AS t`;
+    await tx.$executeRawUnsafe("SET LOCAL TIME ZONE 'Asia/Kolkata'"); // a non-UTC database session
+    const skew = await tx.$queryRaw`SELECT ${d}::timestamptz AS t`;
+    const w = await tx.$queryRawUnsafe('SELECT clock_timestamp() AS now').then(r => r[0].now);
+    return { iso, ro, st, tz0, utc: same[0].t.toISOString(), kolkata: skew[0].t.toISOString(), dbNow: w.toISOString() };
+  });
+  console.log(JSON.stringify(out));
+  await prisma.$disconnect();
+})().catch((e) => { console.error('ERR', e.message); process.exit(1); });

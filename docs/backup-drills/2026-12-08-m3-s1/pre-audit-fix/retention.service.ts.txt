@@ -1,0 +1,312 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@worksync/database';
+import { PrismaService } from '../prisma/prisma.service';
+import { RetentionConfig } from './retention.config';
+import {
+  cutoffFor,
+  evaluateCoordination,
+  planRun,
+  type CoordinationState,
+  type RetentionMode,
+  type RetentionSettings,
+  type TablePlan,
+} from './retention-policy';
+
+/** The one row a query is expected to return (a COUNT/aggregate without GROUP BY always returns one). */
+function one<T>(rows: T[]): T {
+  const row = rows[0];
+  if (row === undefined) throw new Error('Retention query returned no row');
+  return row;
+}
+
+export const RETENTION_AUDIT_ACTION = 'retention.run';
+
+/** The run's audit entry could not be written, so the run is reported as failed (fail closed). */
+export class RetentionAuditError extends Error {
+  constructor(cause: unknown) {
+    super('Retention run was not recorded in the audit log');
+    this.name = 'RetentionAuditError';
+    this.cause = cause;
+  }
+}
+
+export interface RetentionReport {
+  mode: RetentionMode;
+  /** `refused`: the mode is not available (S1 has no deletion). Nothing was read or changed. */
+  outcome: 'completed' | 'refused';
+  reason?: string;
+  /** Always false in S1: there is no deletion code. */
+  deletionEnabled: false;
+  /** The database's clock when the run started; every cutoff is derived from it. */
+  databaseNow?: string;
+  limits: { batchSize: number; maxRowsPerRun: number };
+  outbox?: TablePlan & {
+    days: number;
+    cutoff: string;
+    /** Every row by status: what the rule can never touch is visible too. */
+    byStatus: Record<string, number>;
+    /** COMPLETED rows without a completion time: never eligible. */
+    completedWithoutTimestamp: number;
+  };
+  refreshTokens?: {
+    graceDays: number;
+    cutoff: string;
+    totalTokens: number;
+    totalFamilies: number;
+    eligibleFamilies: number;
+    /** `eligible` is in tokens; `wouldDelete` may end lower, because a family is never split. */
+    eligible: number;
+    wouldDelete: number;
+    batches: number;
+  };
+  coordination?: {
+    state: CoordinationState;
+    backupOrRestoreSessions: number;
+    unreadableSessions: number;
+  };
+  /** What this run deleted. A literal zero: the dry run and S1 cannot delete. */
+  deleted: { outbox: 0; refreshTokens: 0 };
+  durationMs: number;
+  auditLogId: string;
+}
+
+interface Measured {
+  now: Date;
+  outboxCutoff: Date;
+  tokenCutoff: Date;
+  byStatus: Record<string, number>;
+  outboxEligible: number;
+  completedWithoutTimestamp: number;
+  totalTokens: number;
+  totalFamilies: number;
+  eligibleTokens: number;
+  eligibleFamilies: number;
+  tools: number;
+  unreadable: number;
+}
+
+/**
+ * Data retention, step S1 (ADR-041): works out what the rules WOULD prune, and records that. It
+ * cannot delete: there is no deletion code, and the counting runs in a REPEATABLE READ, READ ONLY
+ * transaction, so PostgreSQL itself would refuse a write there. Cutoffs come from the database's
+ * clock. The report is aggregate counts for the whole database, never per tenant or per user.
+ */
+@Injectable()
+export class RetentionService {
+  private readonly log = new Logger(RetentionService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: RetentionConfig,
+  ) {}
+
+  async run(mode: RetentionMode = 'dry-run'): Promise<RetentionReport> {
+    const started = performance.now();
+    const settings = this.settings();
+    const limits = { batchSize: settings.batchSize, maxRowsPerRun: settings.maxRowsPerRun };
+    const base = {
+      mode,
+      deletionEnabled: false as const,
+      limits,
+      deleted: { outbox: 0, refreshTokens: 0 } as const,
+    };
+
+    if (mode !== 'dry-run') {
+      // S1 contains no deletion. Say so, and record that it was asked for.
+      const report = {
+        ...base,
+        outcome: 'refused' as const,
+        reason: 'deletion is not available yet (ADR-041, step S2)',
+      };
+      return this.finish(report, started);
+    }
+
+    let measured: Measured;
+    try {
+      measured = await this.prisma.$transaction(
+        async (tx) => {
+          await this.beginReadOnly(tx);
+          return this.measure(tx, settings);
+        },
+        { timeout: 60_000 },
+      );
+    } catch (error) {
+      await this.recordFailure(mode, limits, error);
+      throw error;
+    }
+
+    const plan = planRun(measured.outboxEligible, measured.eligibleTokens, settings);
+    const report = {
+      ...base,
+      outcome: 'completed' as const,
+      databaseNow: measured.now.toISOString(),
+      outbox: {
+        ...plan.outbox,
+        days: settings.outboxCompletedDays,
+        cutoff: measured.outboxCutoff.toISOString(),
+        byStatus: measured.byStatus,
+        completedWithoutTimestamp: measured.completedWithoutTimestamp,
+      },
+      refreshTokens: {
+        graceDays: settings.refreshTokenGraceDays,
+        cutoff: measured.tokenCutoff.toISOString(),
+        totalTokens: measured.totalTokens,
+        totalFamilies: measured.totalFamilies,
+        eligibleFamilies: measured.eligibleFamilies,
+        ...plan.refreshTokens,
+      },
+      coordination: {
+        state: evaluateCoordination({ tools: measured.tools, unreadable: measured.unreadable }),
+        backupOrRestoreSessions: measured.tools,
+        unreadableSessions: measured.unreadable,
+      },
+    };
+    return this.finish(report, started);
+  }
+
+  /** The settings of this run (a method, so a test can narrow them). */
+  protected settings(): RetentionSettings {
+    const { outboxCompletedDays, refreshTokenGraceDays, batchSize, maxRowsPerRun } = this.config;
+    return { outboxCompletedDays, refreshTokenGraceDays, batchSize, maxRowsPerRun };
+  }
+
+  /** The database's clock. The ONLY source of "now" for an eligibility decision. */
+  protected async databaseTime(tx: Prisma.TransactionClient): Promise<Date> {
+    const rows = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS "now"`;
+    return one(rows).now;
+  }
+
+  /**
+   * Makes the counting transaction READ ONLY and bounded. It is the first statement of the
+   * transaction: from here on PostgreSQL itself rejects every write in it (the dry run cannot
+   * delete, even through a bug). A separate method so a test can prove the transaction is read only.
+   */
+  protected async beginReadOnly(tx: Prisma.TransactionClient): Promise<void> {
+    await tx.$executeRawUnsafe('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+    await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '30s'");
+  }
+
+  /** Everything the report needs, read in ONE snapshot of the (already read-only) transaction. */
+  protected async measure(
+    tx: Prisma.TransactionClient,
+    settings: RetentionSettings,
+  ): Promise<Measured> {
+    const now = await this.databaseTime(tx);
+    const outboxCutoff = cutoffFor(now, settings.outboxCompletedDays);
+    const tokenCutoff = cutoffFor(now, settings.refreshTokenGraceDays);
+
+    const statusRows = await tx.$queryRaw<{ status: string; n: number }[]>`
+      SELECT "status"::text AS "status", count(*)::int AS "n" FROM "outbox_events" GROUP BY "status"`;
+    const byStatus: Record<string, number> = {};
+    for (const r of statusRows) byStatus[r.status] = r.n;
+
+    const outbox = one(
+      await tx.$queryRaw<{ eligible: number; untimed: number }[]>`
+      SELECT
+        count(*) FILTER (WHERE "status" = 'COMPLETED' AND "completedAt" < ${outboxCutoff}::timestamptz)::int AS "eligible",
+        count(*) FILTER (WHERE "status" = 'COMPLETED' AND "completedAt" IS NULL)::int AS "untimed"
+      FROM "outbox_events"`,
+    );
+
+    const totals = one(
+      await tx.$queryRaw<{ tokens: number; families: number }[]>`
+      SELECT count(*)::int AS "tokens", count(DISTINCT "familyId")::int AS "families" FROM "refresh_tokens"`,
+    );
+    // A family is eligible only if NO token of it is still inside the grace period.
+    const eligible = one(
+      await tx.$queryRaw<{ tokens: number; families: number }[]>`
+      SELECT count(*)::int AS "tokens", count(DISTINCT t."familyId")::int AS "families"
+      FROM "refresh_tokens" t
+      WHERE t."expiresAt" < ${tokenCutoff}::timestamptz
+        AND NOT EXISTS (
+          SELECT 1 FROM "refresh_tokens" o
+          WHERE o."familyId" = t."familyId" AND o."expiresAt" >= ${tokenCutoff}::timestamptz)`,
+    );
+
+    // Is a backup or restore running on this database? (ADR-041, decision 11, layer b.) PostgreSQL
+    // names pg_dump and pg_restore sessions itself; a session this role may not look into has a NULL
+    // application name, and counts as "unknown", never as "clear".
+    const activity = one(
+      await tx.$queryRaw<{ tools: number; unreadable: number }[]>`
+      SELECT
+        count(*) FILTER (WHERE "application_name" IN ('pg_dump', 'pg_restore'))::int AS "tools",
+        count(*) FILTER (WHERE "application_name" IS NULL)::int AS "unreadable"
+      FROM "pg_stat_activity"
+      WHERE "datname" = current_database() AND "backend_type" = 'client backend' AND "pid" <> pg_backend_pid()`,
+    );
+
+    return {
+      now,
+      outboxCutoff,
+      tokenCutoff,
+      byStatus,
+      outboxEligible: outbox.eligible,
+      completedWithoutTimestamp: outbox.untimed,
+      totalTokens: totals.tokens,
+      totalFamilies: totals.families,
+      eligibleTokens: eligible.tokens,
+      eligibleFamilies: eligible.families,
+      tools: activity.tools,
+      unreadable: activity.unreadable,
+    };
+  }
+
+  /**
+   * Writes the run's audit entry (counts and settings only: no ids, no emails, no payloads) and returns
+   * the report. If the entry cannot be written the run fails: a report nobody can find in the audit
+   * log is not returned.
+   */
+  private async finish(
+    report: Omit<RetentionReport, 'durationMs' | 'auditLogId'>,
+    started: number,
+  ): Promise<RetentionReport> {
+    const durationMs = Math.round(performance.now() - started);
+    const auditLogId = await this.audit({ ...report, durationMs });
+    const full: RetentionReport = { ...report, durationMs, auditLogId };
+    this.log.log(
+      `retention ${report.mode} ${report.outcome}: outbox eligible ${report.outbox?.eligible ?? '-'}, ` +
+        `refresh tokens eligible ${report.refreshTokens?.eligible ?? '-'} (${report.refreshTokens?.eligibleFamilies ?? '-'} families), deleted 0`,
+    );
+    return full;
+  }
+
+  private async audit(metadata: object): Promise<string> {
+    try {
+      const row = await this.prisma.auditLog.create({
+        data: {
+          action: RETENTION_AUDIT_ACTION,
+          actorId: null,
+          organizationId: null,
+          targetType: 'retention',
+          metadata: metadata as Prisma.InputJsonValue,
+        },
+        select: { id: true },
+      });
+      return row.id;
+    } catch (error) {
+      this.log.error('Could not record the retention run in the audit log', error as Error);
+      throw new RetentionAuditError(error);
+    }
+  }
+
+  /** A run that failed while measuring leaves a trace (the error's class only, never its text). */
+  private async recordFailure(
+    mode: RetentionMode,
+    limits: RetentionReport['limits'],
+    error: unknown,
+  ): Promise<void> {
+    this.log.error(`retention ${mode} failed`, error as Error);
+    try {
+      await this.audit({
+        mode,
+        outcome: 'failed',
+        deletionEnabled: false,
+        limits,
+        deleted: { outbox: 0, refreshTokens: 0 },
+        errorType: error instanceof Error ? error.name : 'unknown',
+      });
+    } catch {
+      // Already logged by `audit`; the original error is the one the caller needs.
+    }
+  }
+}

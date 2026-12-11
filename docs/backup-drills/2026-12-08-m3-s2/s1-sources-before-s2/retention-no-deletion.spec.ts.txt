@@ -1,0 +1,125 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/**
+ * Step S1 of ADR-041 contains NO deletion. This reads the source of the retention module (not the
+ * tests) and fails if it ever gains a way to delete or change data, or reads the application's own
+ * clock for a decision. It is a guard, not a proof: the real proof is the e2e test that the data is
+ * identical afterwards and that PostgreSQL rejects writes inside the counting transaction.
+ * When S2 adds deletion, THIS TEST MUST BE REPLACED on purpose, not edited around.
+ */
+
+/** Code without comments, so a word in an explanation is not mistaken for a statement. */
+export const code = (text: string) =>
+  text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+/** The contents of every string and template literal in `text` (that is where SQL lives). */
+export function literals(text: string): string[] {
+  return [...code(text).matchAll(/(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((m) => m[2] ?? '');
+}
+
+/** Any word that changes data or structure, in ANY letter case: `delete from x` is as bad as `DELETE`. */
+const FORBIDDEN_SQL =
+  /\b(delete|update|insert|truncate|drop|alter|create|grant|revoke|merge|copy|vacuum|reindex|cluster|lock|call|do)\b/i;
+
+export function forbiddenSql(text: string): string[] {
+  return literals(text).flatMap((l) => (FORBIDDEN_SQL.exec(l) ? [l] : []));
+}
+
+/** Prisma calls that write (the audit entry's `create` is the one allowed exception, checked apart). */
+export function writeCalls(text: string): string[] {
+  return [
+    ...code(text).matchAll(/\.(delete|deleteMany|update|updateMany|upsert|createMany)\s*\(/g),
+  ].map((m) => m[0]);
+}
+
+const DIR = __dirname;
+const sources = readdirSync(DIR)
+  .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
+  .map((f) => ({ file: f, text: readFileSync(join(DIR, f), 'utf8') }));
+
+describe('retention module, step S1: no deletion and no application clock', () => {
+  it('has source files to check', () => {
+    expect(sources.map((s) => s.file).sort()).toEqual([
+      'retention-policy.ts',
+      'retention.config.ts',
+      'retention.module.ts',
+      'retention.service.ts',
+    ]);
+  });
+
+  it.each(sources)('$file contains no Prisma write call except the audit entry', ({ text }) => {
+    expect(writeCalls(text)).toEqual([]);
+    // The single permitted write is the audit entry.
+    const creates = [...code(text).matchAll(/(\w+(?:\.\w+)*)\.create\s*\(/g)].map((m) => m[1]);
+    expect(creates.every((c) => c?.endsWith('auditLog'))).toBe(true);
+  });
+
+  it.each(sources)('$file contains no data-changing SQL, in any letter case', ({ text }) => {
+    expect(forbiddenSql(text)).toEqual([]);
+  });
+
+  it.each(sources)('$file runs raw SQL only as queries or SET statements', ({ text }) => {
+    const unsafe = [
+      ...code(text).matchAll(/\$executeRaw(?:Unsafe)?\s*\(\s*(['"`])([^'"`]*)\1/g),
+    ].map((m) => m[2]);
+    expect(unsafe.every((sql) => /^\s*SET\b/i.test(sql ?? ''))).toBe(true);
+    expect(code(text)).not.toMatch(/\$executeRaw`/);
+  });
+
+  it.each(sources)('$file never reads the application clock for a decision', ({ text }) => {
+    expect(code(text)).not.toMatch(/\bnew Date\(\s*\)/);
+    expect(code(text)).not.toMatch(/Date\.now\(\)/);
+  });
+});
+
+/**
+ * Regression tests for the guard itself (audit of S1, defect D4): it used to match upper-case SQL
+ * only, so `delete from x` in a lower-case query passed. Each sample below MUST be flagged.
+ */
+describe('the guard recognizes data-changing SQL in any letter case', () => {
+  const dangerous = [
+    'DELETE FROM "outbox_events"',
+    'delete from "outbox_events"',
+    'Delete From "outbox_events"',
+    'WITH d AS (delete from "outbox_events" returning 1) SELECT 1',
+    'with d as (DELETE from x returning 1) select 1',
+    'update "outbox_events" set "status" = 1',
+    'truncate table "outbox_events"',
+    'insert into "audit_logs" values (1)',
+    'drop table x',
+    'alter table x add column y int',
+    'create table x (a int)',
+    'grant all on x to y',
+    'copy x from stdin',
+    'select pg_advisory_lock(1); lock table x',
+  ];
+
+  it.each(dangerous)('flags %p when it sits in a template literal', (sql) => {
+    expect(forbiddenSql('const r = await tx.$queryRaw`' + sql + '`;')).not.toEqual([]);
+  });
+
+  it.each(dangerous)('flags %p when it sits in a quoted string', (sql) => {
+    expect(forbiddenSql(`await tx.$executeRawUnsafe('${sql.replace(/'/g, '')}');`)).not.toEqual([]);
+    expect(forbiddenSql(`await tx.$executeRawUnsafe("${sql.replace(/"/g, '')}");`)).not.toEqual([]);
+  });
+
+  it('does not flag harmless text, comments, or words that merely contain a keyword', () => {
+    const ok = [
+      'const a = `SELECT count(*) FROM "outbox_events" WHERE "status" = \'COMPLETED\'`;',
+      'log(`retention ${mode} completed: deleted 0`);',
+      '// delete from x is only mentioned in a comment',
+      '/* update "x" in a block comment */',
+      "const reason = 'deletion is not available yet';",
+      "const s = 'updated, created, copied and dropped are other words';",
+      "const name = 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY';",
+    ];
+    for (const sample of ok) expect(forbiddenSql(sample)).toEqual([]);
+  });
+
+  it('flags write calls in any spelling and keeps allowing the audit entry only', () => {
+    expect(writeCalls('await this.prisma.outboxEvent.deleteMany({})')).not.toEqual([]);
+    expect(writeCalls('await tx.refreshToken.update({})')).not.toEqual([]);
+    expect(writeCalls('await this.prisma.auditLog.create({})')).toEqual([]);
+  });
+});

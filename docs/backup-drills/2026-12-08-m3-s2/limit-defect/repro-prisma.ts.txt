@@ -1,0 +1,43 @@
+import { PrismaClient } from '@worksync/database';
+import { PrismaPg } from '@prisma/adapter-pg';
+
+async function main() {
+  const url = process.env.DATABASE_URL!.replace(/\/[^/?]+(\?|$)/, '/worksync_test$1');
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) } as never);
+  const cutoff = new Date(Date.now() - 30 * 86400_000);
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe('SET LOCAL session_replication_role = replica');
+      await tx.$executeRawUnsafe(`INSERT INTO outbox_events (id,"organizationId",type,payload,"dedupeKey",status,attempts,"createdAt","completedAt")
+        SELECT gen_random_uuid(), gen_random_uuid(), 'x', '{}'::jsonb, 'repro-'||i, 'COMPLETED', 1, now() - interval '100 days', now() - interval '40 days' FROM generate_series(1,12) i`);
+      const limit = 5;
+      const n = await tx.$executeRaw`
+        DELETE FROM "outbox_events" WHERE "id" IN (
+          SELECT "id" FROM "outbox_events"
+          WHERE "status" = 'COMPLETED' AND "completedAt" < ${cutoff}::timestamptz
+          LIMIT ${limit} FOR UPDATE SKIP LOCKED)
+        AND "status" = 'COMPLETED' AND "completedAt" < ${cutoff}::timestamptz`;
+      console.log('deleted with LIMIT 5 (no ANALYZE, as in the e2e tests):', n);
+      throw new Error('rollback');
+    });
+  } catch (e) { if ((e as Error).message !== 'rollback') throw e; }
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe('SET LOCAL session_replication_role = replica');
+      await tx.$executeRawUnsafe(`INSERT INTO outbox_events (id,"organizationId",type,payload,"dedupeKey",status,attempts,"createdAt","completedAt")
+        SELECT gen_random_uuid(), gen_random_uuid(), 'x', '{}'::jsonb, 'repro-'||i, 'COMPLETED', 1, now() - interval '100 days', now() - interval '40 days' FROM generate_series(1,12) i`);
+      const limit = 5;
+      const plan = await tx.$queryRaw<{ 'QUERY PLAN': string }[]>`
+        EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
+        DELETE FROM "outbox_events" WHERE "id" IN (
+          SELECT "id" FROM "outbox_events"
+          WHERE "status" = 'COMPLETED' AND "completedAt" < ${cutoff}::timestamptz
+          LIMIT ${limit} FOR UPDATE SKIP LOCKED)
+        AND "status" = 'COMPLETED' AND "completedAt" < ${cutoff}::timestamptz`;
+      console.log(plan.map((r) => r['QUERY PLAN']).join('\n'));
+      throw new Error('rollback');
+    });
+  } catch (e) { if ((e as Error).message !== 'rollback') throw e; }
+  await prisma.$disconnect();
+}
+main().catch((e) => { console.error(e); process.exit(1); });

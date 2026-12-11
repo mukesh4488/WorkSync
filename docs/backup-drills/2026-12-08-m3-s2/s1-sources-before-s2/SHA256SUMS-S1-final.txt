@@ -1,0 +1,11 @@
+# sha256 of the retention files at the end of S1 + corrections D1-D5 (taken 2026-12-08 before S2 work began;
+# recorded in the S1 verification output). The service copy and the guard spec copy in this directory are the
+# S1-final files; the others are unchanged except where S2 says so (retention-policy.ts gains nextBatchLimit,
+# retention.config.ts gains deleteEnabled, the guard spec is replaced).
+5f3c5b2fc40e60b759bb7c5f8966706f4ee54dd4c230f067bd09d7a08647ec34  apps/api/src/retention/retention-no-deletion.spec.ts
+22906b9e2e351d4f3f1c324e039d38fa8f529846d5ac30909691dfa0364b4c66  apps/api/src/retention/retention-policy.spec.ts
+d7f61d26fbc4b539fd517a898276f07459b6072cabbced4f8e956ed324f358b5  apps/api/src/retention/retention-policy.ts
+524c3a01c54b38d894d2613d0220698936b1557a1a51375a2f50658229ff4ec2  apps/api/src/retention/retention.config.ts
+1c974a1ce849deab4383913e28725a14b2b5f04d33b3b93174264fad58beaa00  apps/api/src/retention/retention.module.ts
+2540e593e3960ffc3d6955ebbbc868ed5b6cb3d2cb918f42f2d71609537cc945  apps/api/src/retention/retention.service.ts
+0838cfba2966288473271ce6dbd129395c3c3da07de48ceb296ebad59fc5c220  apps/api/test/retention-dry-run.e2e-spec.ts
