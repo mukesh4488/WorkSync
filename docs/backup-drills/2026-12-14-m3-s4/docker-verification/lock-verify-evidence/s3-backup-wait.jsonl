@@ -1,0 +1,32 @@
+{"level":30,"time":1797315669036,"service":"backup","pid":1,"backupId":"20261215T062109Z","database":"ws-s4v-pg:5432/worksync_s4v","destination":"http://ws-s4v-offsite:9000/ws-s4v-backups","msg":"backup started"}
+{"level":40,"time":1797315669104,"service":"backup","pid":1,"waitSeconds":90,"msg":"the maintenance lock is held by another operation; waiting for it"}
+{"level":30,"time":1797315685132,"service":"backup","pid":1,"waitedMs":16043,"msg":"maintenance lock taken"}
+{"level":30,"time":1797315685409,"service":"backup","pid":1,"backupId":"20261215T062109Z","file":"database.dump.enc","encryptedBytes":633589,"ms":230,"msg":"uploaded"}
+{"level":30,"time":1797315685412,"service":"backup","pid":1,"heldMs":16323,"msg":"maintenance lock released"}
+{"level":30,"time":1797315685430,"service":"backup","pid":1,"backupId":"20261215T062109Z","file":"files.tar.enc","encryptedBytes":1089,"ms":17,"msg":"uploaded"}
+{"level":30,"time":1797315685448,"service":"backup","pid":1,"backupId":"20261215T062109Z","files":2,"msg":"read back and verified"}
+{"level":30,"time":1797315685455,"service":"backup","pid":1,"backupId":"20261215T062109Z","objects":0,"encryptedBytes":634678,"migrations":15,"seconds":16,"msg":"backup complete"}
+{
+  "backupId": "20261215T062109Z",
+  "objects": 0,
+  "artifacts": [
+    {
+      "name": "database.dump.enc",
+      "role": "database",
+      "bytes": 633589,
+      "sha256": "5c5c2aefcc511d26f9915f7bda32e25a656aaa0eda0da5a9fd3f251677d2c98f",
+      "plaintextBytes": 633524,
+      "plaintextSha256": "21f93095c89a845e9f59119c2b0c8395e957eec23f7fde6eaf08c99283e00d88",
+      "encryption": "aes-256-gcm-chunked-v1"
+    },
+    {
+      "name": "files.tar.enc",
+      "role": "files",
+      "bytes": 1089,
+      "sha256": "7a82c963f81121ddc0eecce174287b3c7ae45ad7b5d0f2bc2acb94d6732635a5",
+      "plaintextBytes": 1024,
+      "plaintextSha256": "5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+      "encryption": "aes-256-gcm-chunked-v1"
+    }
+  ]
+}

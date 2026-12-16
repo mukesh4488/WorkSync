@@ -1,0 +1,1 @@
+WORKSYNC_VERSION=s4r DRILL_DIR=<scratch>/dv/drill TLS_FRONT_CERT_DIR=<scratch>/dv/tls EVIDENCE_DIR=docs/backup-drills/2026-12-14-m3-s4/docker-verification/drill-evidence BUILD_CA_BUNDLE=/root/.ccr/ca-bundle.crt DRILL_COMPOSE_OVERRIDE=<scratch>/dv/override.yml infrastructure/backup/drill/restore-drill.sh all

@@ -1,4 +1,5 @@
 import type { Prisma } from '@worksync/database';
+import { MAINTENANCE_LOCK_NAME } from './maintenance-lock';
 
 /** The shape of what `PrismaService.$transaction` needs here (a test can hand in anything with it). */
 export interface Transactional {
@@ -16,6 +17,17 @@ export class RetentionLimitError extends Error {
   ) {
     super(`A retention batch removed ${removed} rows, more than its limit of ${limit}`);
     this.name = 'RetentionLimitError';
+  }
+}
+
+/**
+ * A batch found the shared maintenance key held by another session (a backup, a restore, a drill) and
+ * therefore deleted NOTHING: it did not run its DELETE, and its transaction was rolled back. The run stops.
+ */
+export class RetentionBusyError extends Error {
+  constructor() {
+    super('Another maintenance operation is running, so this retention batch changed nothing');
+    this.name = 'RetentionBusyError';
   }
 }
 
@@ -40,6 +52,16 @@ export class RetentionLimitError extends Error {
  * trusted: the transaction is rolled back (the rows come back) and the run fails (RetentionLimitError).
  * The cap of the run therefore does not depend on the planner alone.
  *
+ * THE SHARED KEY, TAKEN IN THE SAME TRANSACTION (step S4R, ADR-041 decision 11(a)). Before the DELETE, in
+ * the same transaction (so on the same database connection), the batch asks for the transaction-scoped
+ * advisory lock `pg_try_advisory_xact_lock(hashtextextended('worksync:maintenance', 0))`, the key a backup
+ * or restore holds as a session lock. PostgreSQL releases a transaction lock only when the transaction ends,
+ * so while this batch can still delete or commit, no backup or restore can hold the key, and while one holds
+ * it this batch cannot start deleting: the answer is `false`, the batch throws RetentionBusyError before the
+ * DELETE, and nothing is changed. It is a TRY: it never waits, so there is no deadlock. A lock taken on any
+ * OTHER connection (the dedicated run lock) cannot give this guarantee, because it ends with its own
+ * connection, whatever this transaction is doing.
+ *
  * Selection is by status and age ONLY: no organization, no user, no payload is read or compared, and
  * nothing is returned but the number of rows removed. A COMPLETED row is final: no worker path claims,
  * renews, releases or completes it again (every one of those writes requires PENDING, DISPATCHED or
@@ -62,6 +84,10 @@ export async function pruneCompletedOutboxBatch(
       // Bounded: a statement that runs long, or waits for a lock, fails instead of piling up.
       await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '30s'");
       await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '5s'");
+      // Fail closed: anything but a plain `true` (false, no row, an error) means "do not delete".
+      const taken = await tx.$queryRaw<{ got: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(hashtextextended(${MAINTENANCE_LOCK_NAME}::text, 0)) AS "got"`;
+      if (taken[0]?.got !== true) throw new RetentionBusyError();
       const removed = await tx.$executeRaw`
         WITH "picked" AS MATERIALIZED (
           SELECT "id" FROM "outbox_events"

@@ -1,0 +1,2 @@
+{"level":30,"time":1797315667905,"service":"backup","pid":1,"backupId":"20261215T062107Z","database":"ws-s4v-pg:5432/worksync_s4v","destination":"http://ws-s4v-offsite:9000/ws-s4v-backups","msg":"backup started"}
+{"level":50,"time":1797315667974,"service":"backup","pid":1,"kind":"MaintenanceLockError","msg":"the maintenance lock is held by another maintenance operation (a retention run, a backup or a restore); waited 0 s"}

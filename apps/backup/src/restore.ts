@@ -8,6 +8,7 @@ import { listBackups, verifyBackup, type CatalogEntry } from './catalog';
 import { DecryptStream } from './crypto';
 import { IntegrityError, SafetyError } from './errors';
 import type { Logger } from './log';
+import { holdingMaintenanceLock } from './maintenance-lock';
 import {
   artifactContext,
   backupFolder,
@@ -29,6 +30,8 @@ export interface RestoreDeps {
   /** True when the target is the application's live database / bucket (it then needs an extra flag). */
   targetIsLiveDatabase: boolean;
   targetIsLiveFiles: boolean;
+  /** How long to wait for the target database's maintenance lock when another operation holds it (ADR-041, decision 11(a)). */
+  lockWaitMs: number;
   log: Logger;
 }
 
@@ -100,40 +103,44 @@ export async function runRestore(
   await verifyBackup(deps.source, deps.prefix, manifest, deps.master, log);
   const verifyMs = Date.now() - t0;
 
-  // 2. Safety checks on the target.
-  if (wantDatabase) {
-    const empty = await deps.targetDatabase.isEmpty();
-    if (!empty && !options.allowNonEmpty) {
-      throw new SafetyError(
-        `the target database (${deps.targetDatabase.description}) already holds data: restore into an empty database, or pass --allow-non-empty to replace it`,
-      );
+  // 2. Safety checks on the target (a function, so that a real restore runs them UNDER the maintenance
+  //    lock: nothing can fill the target between the check and the restore).
+  async function checkTarget(): Promise<void> {
+    if (wantDatabase) {
+      const empty = await deps.targetDatabase.isEmpty();
+      if (!empty && !options.allowNonEmpty) {
+        throw new SafetyError(
+          `the target database (${deps.targetDatabase.description}) already holds data: restore into an empty database, or pass --allow-non-empty to replace it`,
+        );
+      }
+      if (!empty && deps.targetIsLiveDatabase && !options.replaceLive) {
+        throw new SafetyError(
+          'the target is the live application database and it holds data: stop the application first and pass --replace-live-data as well',
+        );
+      }
     }
-    if (!empty && deps.targetIsLiveDatabase && !options.replaceLive) {
-      throw new SafetyError(
-        'the target is the live application database and it holds data: stop the application first and pass --replace-live-data as well',
-      );
-    }
-  }
-  if (wantFiles) {
-    await deps.targetFiles.ensureBucket(true);
-    let hasObjects = false;
-    for await (const object of deps.targetFiles.list('')) {
-      void object;
-      hasObjects = true;
-      break;
-    }
-    if (hasObjects && !options.allowNonEmpty) {
-      throw new SafetyError(
-        `the target bucket (${deps.targetFiles.description}) already holds files: restore into an empty bucket, or pass --allow-non-empty (files are added or overwritten, none are deleted)`,
-      );
-    }
-    if (hasObjects && deps.targetIsLiveFiles && !options.replaceLive) {
-      throw new SafetyError(
-        'the target is the live application bucket and it holds files: stop the application first and pass --replace-live-data as well',
-      );
+    if (wantFiles) {
+      await deps.targetFiles.ensureBucket(true);
+      let hasObjects = false;
+      for await (const object of deps.targetFiles.list('')) {
+        void object;
+        hasObjects = true;
+        break;
+      }
+      if (hasObjects && !options.allowNonEmpty) {
+        throw new SafetyError(
+          `the target bucket (${deps.targetFiles.description}) already holds files: restore into an empty bucket, or pass --allow-non-empty (files are added or overwritten, none are deleted)`,
+        );
+      }
+      if (hasObjects && deps.targetIsLiveFiles && !options.replaceLive) {
+        throw new SafetyError(
+          'the target is the live application bucket and it holds files: stop the application first and pass --replace-live-data as well',
+        );
+      }
     }
   }
   if (options.dryRun) {
+    await checkTarget();
     log.info('dry run: backup verified and target accepted, nothing was restored', {
       backupId: manifest.backupId,
     });
@@ -159,11 +166,26 @@ export async function runRestore(
   }
 
   // 3. The database: one transaction, so a failure leaves the target as it was.
+  //
+  //    The maintenance lock (ADR-041, decision 11(a)) is taken on the TARGET database before anything is
+  //    checked or written, waited for (up to a bound) if a retention run, a backup or another restore
+  //    holds it, and held until the restore and the schema check are done. If it is lost meanwhile,
+  //    pg_restore is killed (the single transaction rolls back) and the restore fails. A dry run reads
+  //    only and takes no lock; neither does a files-only restore (it never touches the database).
+  const lock = wantDatabase
+    ? await deps.targetDatabase.acquireMaintenanceLock({ waitMs: deps.lockWaitMs, log })
+    : null;
   let databaseMs = 0;
-  if (wantDatabase) {
+  const databasePhase = async (signal?: AbortSignal): Promise<void> => {
+    await checkTarget();
+    if (!wantDatabase) return;
     const t = Date.now();
     try {
-      await deps.targetDatabase.restore(await decrypted(DATABASE_ARTIFACT), options.allowNonEmpty);
+      await deps.targetDatabase.restore(
+        await decrypted(DATABASE_ARTIFACT),
+        options.allowNonEmpty,
+        signal,
+      );
     } catch (error) {
       log.error(
         'database restore failed; the target database was not changed (single transaction)',
@@ -185,7 +207,9 @@ export async function runRestore(
       migrations: applied.length,
       ms: databaseMs,
     });
-  }
+  };
+  if (lock) await holdingMaintenanceLock(lock, databasePhase);
+  else await databasePhase();
 
   // 4. The files: safe to repeat (same keys, same bytes).
   let filesMs = 0;

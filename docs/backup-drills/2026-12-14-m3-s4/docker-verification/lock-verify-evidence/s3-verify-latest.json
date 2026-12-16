@@ -1,0 +1,10 @@
+{"level":30,"time":1797315687148,"service":"backup","pid":1,"backupId":"20261215T062109Z","file":"database.dump.enc","encryptedBytes":633589,"ms":17,"msg":"verified"}
+{"level":30,"time":1797315687155,"service":"backup","pid":1,"backupId":"20261215T062109Z","file":"files.tar.enc","encryptedBytes":1089,"ms":7,"msg":"verified"}
+{
+  "backupId": "20261215T062109Z",
+  "verified": true,
+  "files": [
+    "database.dump.enc",
+    "files.tar.enc"
+  ]
+}

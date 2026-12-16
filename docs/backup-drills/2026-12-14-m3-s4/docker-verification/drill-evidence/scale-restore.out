@@ -1,0 +1,17 @@
+{"level":30,"time":1797315023561,"service":"backup","pid":1,"backupId":"20261215T061002Z","only":"database","dryRun":false,"msg":"restore started"}
+{"level":30,"time":1797315025504,"service":"backup","pid":1,"backupId":"20261215T061002Z","file":"database.dump.enc","encryptedBytes":177445682,"ms":1943,"msg":"verified"}
+{"level":30,"time":1797315025532,"service":"backup","pid":1,"backupId":"20261215T061002Z","file":"files.tar.enc","encryptedBytes":22593,"ms":27,"msg":"verified"}
+{"level":30,"time":1797315025560,"service":"backup","pid":1,"waitedMs":24,"msg":"maintenance lock taken"}
+{"level":30,"time":1797315041089,"service":"backup","pid":1,"backupId":"20261215T061002Z","migrations":1,"ms":15506,"msg":"database restored"}
+{"level":30,"time":1797315041094,"service":"backup","pid":1,"heldMs":15557,"msg":"maintenance lock released"}
+{"level":30,"time":1797315041094,"service":"backup","pid":1,"backupId":"20261215T061002Z","dryRun":false,"databaseRestored":true,"filesRestored":null,"verifyMs":2037,"databaseMs":15506,"filesMs":0,"totalMs":17599,"msg":"restore complete"}
+{
+  "backupId": "20261215T061002Z",
+  "dryRun": false,
+  "databaseRestored": true,
+  "filesRestored": null,
+  "verifyMs": 2037,
+  "databaseMs": 15506,
+  "filesMs": 0,
+  "totalMs": 17599
+}

@@ -2,7 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { runBackup, type BackupDeps } from './backup';
 import { listBackups, verifyBackup } from './catalog';
-import { IntegrityError, SafetyError } from './errors';
+import {
+  IntegrityError,
+  MaintenanceLockError,
+  MaintenanceLockLostError,
+  SafetyError,
+} from './errors';
+import type { AcquireOptions, MaintenanceLock } from './maintenance-lock';
 import { silentLogger } from './log';
 import { MemoryObjectStore } from './objectStore';
 import type { Database } from './postgres';
@@ -19,8 +25,46 @@ class FakeDatabase implements Database {
   restoreCalls: boolean[] = [];
   failDumpAfter = -1;
   failRestore = false;
+  /** What happened, in order: the maintenance lock and the database work that must happen under it. */
+  events: string[] = [];
+  /** Set to make the lock unavailable (another operation holds it, or its state is unknown). */
+  lockError?: Error;
+  /** The abort reason that reached the last dump/restore, if any. */
+  lastSignal?: AbortSignal;
+  private lockController?: AbortController;
 
-  dump(): Readable {
+  async acquireMaintenanceLock(options: AcquireOptions): Promise<MaintenanceLock> {
+    this.events.push(`lock:acquire(wait=${options.waitMs})`);
+    if (this.lockError) throw this.lockError;
+    const controller = new AbortController();
+    this.lockController = controller;
+    let rejectLost: (e: Error) => void = () => undefined;
+    const lost = new Promise<never>((_, reject) => (rejectLost = reject));
+    lost.catch(() => undefined);
+    this.loseLock = () => {
+      const error = new MaintenanceLockLostError('the maintenance lock was lost: test');
+      controller.abort(error);
+      rejectLost(error);
+    };
+    let released = false;
+    return {
+      signal: controller.signal,
+      lost,
+      assertHeld: () => {
+        if (controller.signal.aborted) throw controller.signal.reason;
+      },
+      release: async () => {
+        if (released) return;
+        released = true;
+        this.events.push('lock:release');
+      },
+    };
+  }
+  loseLock: () => void = () => undefined;
+
+  dump(signal?: AbortSignal): Readable {
+    this.events.push('dump');
+    this.lastSignal = signal;
     const data = this.dumpBytes;
     const fail = this.failDumpAfter;
     return Readable.from(
@@ -30,7 +74,9 @@ class FakeDatabase implements Database {
       })(),
     );
   }
-  async restore(input: Readable, replaceExisting: boolean): Promise<void> {
+  async restore(input: Readable, replaceExisting: boolean, signal?: AbortSignal): Promise<void> {
+    this.events.push('restore');
+    this.lastSignal = signal;
     this.restoreCalls.push(replaceExisting);
     const chunks: Buffer[] = [];
     for await (const chunk of input) chunks.push(Buffer.from(chunk));
@@ -39,12 +85,15 @@ class FakeDatabase implements Database {
     this.empty = false;
   }
   async isEmpty() {
+    this.events.push('isEmpty');
     return this.empty;
   }
   async appliedMigrations() {
+    this.events.push('appliedMigrations');
     return this.restored || !this.empty || this.migrations.length ? this.migrations : [];
   }
   async serverVersion() {
+    this.events.push('serverVersion');
     return '16.16';
   }
 }
@@ -68,6 +117,7 @@ function setup() {
     master,
     keyId: 'k1',
     verifyAfter: true,
+    lockWaitMs: 300_000,
     log: silentLogger,
     now: () => new Date('2026-12-07T02:30:00Z'),
   };
@@ -82,6 +132,7 @@ function setup() {
     targetFiles,
     targetIsLiveDatabase: false,
     targetIsLiveFiles: false,
+    lockWaitMs: 300_000,
     log: silentLogger,
   };
   return { database, sourceFiles, destination, deps, targetDb, targetFiles, restoreDeps };
@@ -315,5 +366,152 @@ describe('restore', () => {
       '20261208T023000Z',
       '20261207T023000Z',
     ]);
+  });
+});
+
+describe('maintenance lock (ADR-041, decision 11(a)): orchestration with a fake database', () => {
+  it('a backup takes the lock BEFORE reading the database, holds it through the dump, and releases it before the files', async () => {
+    const { deps, database } = setup();
+    await runBackup(deps);
+    expect(database.events).toEqual([
+      'lock:acquire(wait=300000)',
+      'serverVersion',
+      'appliedMigrations',
+      'dump',
+      'lock:release',
+    ]);
+  });
+
+  it('a backup that cannot get the lock fails loudly, reads nothing and uploads nothing', async () => {
+    const { deps, database, destination } = setup();
+    database.lockError = new MaintenanceLockError('held by another maintenance operation');
+    await expect(runBackup(deps)).rejects.toBeInstanceOf(MaintenanceLockError);
+    expect(database.events).toEqual(['lock:acquire(wait=300000)']); // no read, no dump
+    expect([...destination.objects.keys()]).toEqual([]); // nothing, so no backup, no manifest
+  });
+
+  it('a backup whose lock state is unknown fails the same way (never assumes the lock is free)', async () => {
+    const { deps, database, destination } = setup();
+    database.lockError = new MaintenanceLockError(
+      'the maintenance lock could not be taken (state unknown)',
+    );
+    await expect(runBackup(deps)).rejects.toThrow(/state unknown/);
+    expect(database.events).not.toContain('dump');
+    expect(destination.objects.size).toBe(0);
+  });
+
+  it('the configured wait is what is asked for', async () => {
+    const { deps, database } = setup();
+    await runBackup({ ...deps, lockWaitMs: 1234 });
+    expect(database.events[0]).toBe('lock:acquire(wait=1234)');
+  });
+
+  it('a backup that fails during the dump still releases the lock', async () => {
+    const { deps, database } = setup();
+    database.failDumpAfter = 1000;
+    await expect(runBackup(deps)).rejects.toThrow('pg_dump failed');
+    expect(database.events.at(-1)).toBe('lock:release');
+    expect(database.events.filter((e) => e === 'lock:release')).toHaveLength(1);
+  });
+
+  it('a backup of a database without migrations (refused) releases the lock', async () => {
+    const { deps, database } = setup();
+    database.migrations = [];
+    await expect(runBackup(deps)).rejects.toThrow(/no applied migrations/);
+    expect(database.events.at(-1)).toBe('lock:release');
+  });
+
+  it('a backup whose lock is lost during the dump is stopped: the dump is told to stop and the backup fails', async () => {
+    const { deps, database, destination } = setup();
+    database.dump = (signal?: AbortSignal) => {
+      database.events.push('dump');
+      database.lastSignal = signal;
+      // Like the real pg_dump: it is reading, the session dies, the dump is killed and the stream FAILS.
+      return Readable.from(
+        (async function* () {
+          yield Buffer.alloc(1000);
+          setImmediate(() => database.loseLock());
+          await new Promise((_resolve, reject) =>
+            signal?.addEventListener('abort', () => reject(signal.reason), { once: true }),
+          );
+        })(),
+      );
+    };
+    await expect(runBackup(deps)).rejects.toBeInstanceOf(MaintenanceLockLostError);
+    expect(database.lastSignal?.aborted).toBe(true);
+    expect(database.lastSignal?.reason).toBeInstanceOf(MaintenanceLockLostError);
+    expect(database.events.at(-1)).toBe('lock:release');
+    expect([...destination.objects.keys()].some((k) => k.endsWith('manifest.json'))).toBe(false);
+  });
+
+  it('a restore takes the lock on the TARGET before checking it, holds it through the restore and the schema check', async () => {
+    const { deps, restoreDeps, targetDb } = setup();
+    await runBackup(deps);
+    targetDb.events.length = 0;
+    await runRestore(restoreDeps, { ...options, only: 'database' });
+    expect(targetDb.events).toEqual([
+      'lock:acquire(wait=300000)',
+      'isEmpty',
+      'restore',
+      'appliedMigrations',
+      'lock:release',
+    ]);
+  });
+
+  it('a restore that cannot get the lock restores nothing and checks nothing', async () => {
+    const { deps, restoreDeps, targetDb, targetFiles } = setup();
+    await runBackup(deps);
+    targetDb.events.length = 0;
+    targetDb.lockError = new MaintenanceLockError('held by another maintenance operation');
+    await expect(runRestore(restoreDeps, options)).rejects.toBeInstanceOf(MaintenanceLockError);
+    expect(targetDb.events).toEqual(['lock:acquire(wait=300000)']);
+    expect(targetDb.restored).toBeUndefined();
+    expect(targetFiles.objects.size).toBe(0); // not even the files were started
+  });
+
+  it('a restore refused for safety (non-empty target) still releases the lock', async () => {
+    const { deps, restoreDeps, targetDb } = setup();
+    await runBackup(deps);
+    targetDb.empty = false;
+    await expect(runRestore(restoreDeps, options)).rejects.toBeInstanceOf(SafetyError);
+    expect(targetDb.events.at(-1)).toBe('lock:release');
+    expect(targetDb.restoreCalls).toEqual([]);
+  });
+
+  it('a failed restore releases the lock', async () => {
+    const { deps, restoreDeps, targetDb } = setup();
+    await runBackup(deps);
+    targetDb.failRestore = true;
+    await expect(runRestore(restoreDeps, { ...options, only: 'database' })).rejects.toThrow(
+      'pg_restore failed',
+    );
+    expect(targetDb.events.at(-1)).toBe('lock:release');
+  });
+
+  it('a restore whose lock is lost mid-restore is stopped: the restore is told to stop and the restore fails', async () => {
+    const { deps, restoreDeps, targetDb } = setup();
+    await runBackup(deps);
+    targetDb.restore = async (_input, _replace, signal) => {
+      targetDb.events.push('restore');
+      targetDb.lastSignal = signal;
+      setImmediate(() => targetDb.loseLock());
+      await new Promise((_resolve, reject) =>
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true }),
+      );
+    };
+    await expect(runRestore(restoreDeps, { ...options, only: 'database' })).rejects.toBeInstanceOf(
+      MaintenanceLockLostError,
+    );
+    expect(targetDb.lastSignal?.aborted).toBe(true);
+    expect(targetDb.events.at(-1)).toBe('lock:release');
+  });
+
+  it('a dry run and a files-only restore take no lock (they never write the database)', async () => {
+    const { deps, restoreDeps, targetDb } = setup();
+    await runBackup(deps);
+    targetDb.events.length = 0;
+    await runRestore(restoreDeps, { ...options, dryRun: true });
+    await runRestore(restoreDeps, { ...options, only: 'files' });
+    expect(targetDb.events.filter((e) => e.startsWith('lock:'))).toEqual([]);
   });
 });

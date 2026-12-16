@@ -1,0 +1,1 @@
+BUILD_CA_BUNDLE=/root/.ccr/ca-bundle.crt docker compose -p worksync --env-file /tmp/claude-0/-home-user-WorkSync/99f4dbdd-d261-508f-b084-d77cea99a3da/scratchpad/s4/dv/build.env -f docker-compose.prod.yml -f /tmp/claude-0/-home-user-WorkSync/99f4dbdd-d261-508f-b084-d77cea99a3da/scratchpad/s4/dv/override.yml --profile backup build backup

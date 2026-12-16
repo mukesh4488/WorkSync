@@ -1,0 +1,53 @@
+{
+ "batches": 2504,
+ "committed": 2107,
+ "busy": 397,
+ "errors": 0,
+ "deleted": 10535,
+ "committedWithRows": 2107,
+ "backupWindows": [
+  {
+   "backup": 1,
+   "taken": 1797315712292,
+   "released": 1797315712571,
+   "heldMs": 279,
+   "waitedMs": 15
+  },
+  {
+   "backup": 2,
+   "taken": 1797315713547,
+   "released": 1797315713842,
+   "heldMs": 295,
+   "waitedMs": 15
+  },
+  {
+   "backup": 3,
+   "taken": 1797315714822,
+   "released": 1797315715150,
+   "heldMs": 328,
+   "waitedMs": 16
+  },
+  {
+   "backup": 4,
+   "taken": 1797315716066,
+   "released": 1797315716371,
+   "heldMs": 305,
+   "waitedMs": 15
+  }
+ ],
+ "overlaps": 2,
+ "interiorOverlaps": 0,
+ "tailCommitsMsBeforeReleaseLog": [
+  2,
+  3
+ ],
+ "witness": {
+  "samples": 5305,
+  "deleteActive": 243,
+  "deleteWithoutKey": 0,
+  "backupHolds": 238,
+  "deleteWhileBackupHolds": 0
+ },
+ "batchesEndingInsideAWindow": 124,
+ "busyInsideWindows": 122
+}

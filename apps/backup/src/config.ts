@@ -24,6 +24,10 @@
  *       unhealthy at once, without waiting for the age limit (a failure that survived a retry).
  *     BACKUP_RUN_TIMEOUT_MINUTES (360): a run that takes longer is assumed hung; the daemon exits
  *       (Docker restarts it and it backs up again) instead of blocking every later backup.
+ *   Maintenance lock (backup and restore; ADR-041, decision 11(a))
+ *     BACKUP_LOCK_WAIT_SECONDS (300): how long a backup or restore waits for the database's maintenance
+ *       lock when another operation (a retention run, a backup, a restore) holds it, before it fails.
+ *       0 means try once.
  */
 import { readFileSync } from 'node:fs';
 import { ConfigError, SafetyError } from './errors';
@@ -184,6 +188,15 @@ export function loadSchedule(env: Env): ScheduleSettings {
     runTimeoutMinutes: timeout,
     unhealthyAfterFailures: failuresLimit,
   };
+}
+
+/** How long a backup or restore waits for the maintenance lock, in milliseconds (default 5 minutes). */
+export function loadLockWaitMs(env: Env): number {
+  const seconds = Number(env['BACKUP_LOCK_WAIT_SECONDS']?.trim() || '300');
+  if (!Number.isInteger(seconds) || seconds < 0 || seconds > 3600) {
+    throw new ConfigError('BACKUP_LOCK_WAIT_SECONDS must be a whole number from 0 to 3600');
+  }
+  return seconds * 1000;
 }
 
 function hostKey(endpoint: string): string {

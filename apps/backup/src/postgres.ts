@@ -6,14 +6,31 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { PassThrough, Readable } from 'node:stream';
 import { ConfigError } from './errors';
+import {
+  acquireMaintenanceLock,
+  type AcquireOptions,
+  type LockTimings,
+  type MaintenanceLock,
+} from './maintenance-lock';
 
 export interface Database {
   /** Host and database name, for logs. Never contains the password. */
   readonly description: string;
-  /** A custom-format dump. The stream fails (it does not just end) if pg_dump fails. */
-  dump(): Readable;
-  /** Restores a custom-format dump in ONE transaction: it applies completely or not at all. */
-  restore(input: Readable, replaceExisting: boolean): Promise<void>;
+  /**
+   * A custom-format dump. The stream fails (it does not just end) if pg_dump fails. If `signal` aborts
+   * (the maintenance lock was lost), pg_dump is killed and the stream fails with the signal's reason.
+   */
+  dump(signal?: AbortSignal): Readable;
+  /**
+   * Restores a custom-format dump in ONE transaction: it applies completely or not at all. If `signal`
+   * aborts, pg_restore is killed (the server rolls the transaction back) and the call fails with the reason.
+   */
+  restore(input: Readable, replaceExisting: boolean, signal?: AbortSignal): Promise<void>;
+  /**
+   * Takes the maintenance lock of this database (ADR-041, decision 11(a)), waiting up to `waitMs`, and
+   * holds it on a dedicated session until `release()`. Throws if it cannot be taken.
+   */
+  acquireMaintenanceLock(options: AcquireOptions): Promise<MaintenanceLock>;
   isEmpty(): Promise<boolean>;
   appliedMigrations(): Promise<string[]>;
   serverVersion(): Promise<string>;
@@ -96,12 +113,14 @@ export class PostgresTools implements Database {
   constructor(
     url: string,
     private readonly bins = { pgDump: 'pg_dump', pgRestore: 'pg_restore', psql: 'psql' },
+    /** Timings of the maintenance lock's session (defaults in maintenance-lock.ts; tests shorten them). */
+    private readonly lockTimings: Partial<LockTimings> = {},
   ) {
     this.connection = parseDatabaseUrl(url);
     this.description = `${this.connection.host}:${this.connection.port}/${this.connection.database}`;
   }
 
-  dump(): Readable {
+  dump(signal?: AbortSignal): Readable {
     const child = spawn(
       this.bins.pgDump,
       ['--format=custom', '--no-owner', '--no-acl', '--lock-wait-timeout=60000'],
@@ -120,10 +139,30 @@ export class PostgresTools implements Database {
       out.destroy(new Error(`pg_dump could not start: ${error.message}`)),
     );
     out.once('close', () => child.kill());
+    // The lock this dump depends on was lost: stop reading the database at once.
+    // (A consumer that has already given up must not turn the stop into an uncaught 'error' event.)
+    out.on('error', () => undefined);
+    const stop = () => {
+      if (out.destroyed) return; // finished or already stopped
+      child.kill('SIGKILL');
+      out.destroy(
+        signal?.reason instanceof Error ? signal.reason : new Error('pg_dump was stopped'),
+      );
+    };
+    if (signal?.aborted) stop();
+    else signal?.addEventListener('abort', stop, { once: true });
+    out.once('close', () => signal?.removeEventListener('abort', stop));
     return out;
   }
 
-  async restore(input: Readable, replaceExisting: boolean): Promise<void> {
+  acquireMaintenanceLock(options: AcquireOptions): Promise<MaintenanceLock> {
+    return acquireMaintenanceLock(
+      { bin: this.bins.psql, env: connectionEnv(this.connection) },
+      { ...options, timings: { ...this.lockTimings, ...options.timings } },
+    );
+  }
+
+  async restore(input: Readable, replaceExisting: boolean, signal?: AbortSignal): Promise<void> {
     const args = [
       '--single-transaction',
       '--exit-on-error',
@@ -142,12 +181,23 @@ export class PostgresTools implements Database {
       inputError = error;
       child.stdin!.destroy();
     });
+    // The lock this restore depends on was lost: stop writing at once (the single transaction rolls back).
+    const stop = () => {
+      inputError =
+        signal?.reason instanceof Error ? signal.reason : new Error('pg_restore was stopped');
+      child.kill('SIGKILL');
+      child.stdin!.destroy();
+    };
+    if (signal?.aborted) stop();
+    else signal?.addEventListener('abort', stop, { once: true });
     child.stdin!.on('error', () => undefined); // the exit status tells the story
     input.pipe(child.stdin!);
     try {
       await done;
     } catch (error) {
       throw inputError ?? error;
+    } finally {
+      signal?.removeEventListener('abort', stop);
     }
     if (inputError) throw inputError;
   }

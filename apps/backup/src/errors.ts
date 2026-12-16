@@ -12,3 +12,16 @@ export class IntegrityError extends Error {
 export class SafetyError extends Error {
   override readonly name = 'SafetyError';
 }
+
+/**
+ * The maintenance lock (ADR-041, decision 11(a)) could not be taken: another maintenance operation holds
+ * it past the wait, or its state could not be determined. Nothing was backed up or restored.
+ */
+export class MaintenanceLockError extends Error {
+  override readonly name: string = 'MaintenanceLockError';
+}
+
+/** The lock was held and is no longer certain to be: the operation that depended on it was stopped. */
+export class MaintenanceLockLostError extends MaintenanceLockError {
+  override readonly name: string = 'MaintenanceLockLostError';
+}

@@ -1,0 +1,4 @@
+{"time":1797315689179,"who":"backup-holder","log":"info","msg":"maintenance lock taken","waitedMs":15}
+{"time":1797315689180,"who":"backup-holder","event":"HOLDING"}
+{"time":1797315689687,"who":"backup-holder","log":"info","msg":"maintenance lock released","heldMs":523}
+{"time":1797315689688,"who":"backup-holder","event":"RELEASED"}

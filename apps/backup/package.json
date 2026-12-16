@@ -16,7 +16,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/cli.js",
-    "test": "node ../../node_modules/jest/bin/jest.js --config jest.config.js"
+    "test": "node ../../node_modules/jest/bin/jest.js --config jest.config.js",
+    "test:integration": "node ../../node_modules/jest/bin/jest.js --config jest.integration.config.js --runInBand"
   },
   "main": "dist/cli.js"
 }

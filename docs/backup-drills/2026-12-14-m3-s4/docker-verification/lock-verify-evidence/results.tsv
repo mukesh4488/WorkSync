@@ -1,0 +1,36 @@
+PASS	S0a a first real backup (separate container) succeeds, so the offsite catalogue exists
+PASS	S0 database is postgres:16-alpine, schema migrated, rows seeded
+PASS	S1a switch is false in the retention container
+PASS	S1b real service: apply is REFUSED while the switch is off
+PASS	S1c no row deleted by the service
+PASS	S2a backup container took the lock
+PASS	S2b every batch was REFUSED (busy) while the backup held the lock
+PASS	S2c no row deleted while the backup held the lock
+PASS	S2d after the backup released the lock a batch deletes (100 rows)
+PASS	S3a retention batch is inside its transaction (lock taken, rows deleted, not committed)
+PASS	S3b the open batch's delete is invisible to others, lock is held (pg_locks)
+PASS	S3c backup with a 1 s wait FAILS (lock unavailable) while the batch is open
+PASS	S3d the failed backup recorded no new complete backup
+PASS	S3e a backup with a 90 s wait is WAITING for the lock
+PASS	S3f the waiting backup took the lock only AFTER the batch committed (taken >= commit)
+PASS	S3g the waiting backup then completed (exit 0)
+PASS	S3h exactly one more complete backup exists
+PASS	S3i the batch deleted its 50 rows when it committed
+PASS	S3j verify latest (download, checksum, decrypt) passes
+PASS	S4a retention container 1 holds the run key
+PASS	S4b a second retention container does NOT get the run key (skipped, exit 3)
+PASS	S4c a backup container takes the shared lock while the run key is held (they are different keys)
+PASS	S4d the run key is free again after container 1 released it
+PASS	S5a old-style retention container holds the shared key
+PASS	S5b every batch of the new code refuses (busy) and deletes nothing
+PASS	S5c a backup (1 s wait) fails while the old-style process holds the key
+PASS	S6a all 4 backups exited 0
+PASS	S6b 4 more complete backups exist
+PASS	S6c retention batches only ever ended committed or busy (no error)
+PASS	S6d contention really happened (busy batches > 0) and deletions happened (> 0)
+PASS	S6e witness (separate container, ~5 ms samples): never a DELETE running without the key, never a DELETE while a backup holds it, and it saw both
+PASS	S6h no batch committed in the INTERIOR of a backup's lock window (log window minus 10 ms: the 'released' line is written after unlock + session close)
+PASS	S6f row accounting is exact: eligible_before - deleted = eligible_after
+PASS	S6g protected rows (not COMPLETED+old) are untouched
+PASS	S7a retention deletion switch was false in every container started here
+PASS	S7b the service-level apply never deleted anything (S1c) and protected rows = 500

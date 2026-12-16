@@ -20,7 +20,9 @@ export const code = (text: string) =>
 
 /** The contents of every string and template literal in `text` (that is where SQL lives). */
 export function literals(text: string): string[] {
-  return [...code(text).matchAll(/(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((m) => m[2] ?? '');
+  // The path in `from './x'` is a module name, not SQL (a file may be called maintenance-lock).
+  const withoutImports = code(text).replace(/\bfrom\s+(['"])[^'"\n]*\1/g, '');
+  return [...withoutImports.matchAll(/(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((m) => m[2] ?? '');
 }
 
 /** Any word that changes data or structure, in ANY letter case: `delete from x` is as bad as `DELETE`. */
@@ -95,9 +97,62 @@ export function pruneFileViolations(text: string): string[] {
   if (/\b(organizationId|payload|actorId|userId|lastError)\b/i.test(collapse))
     problems.push('the statement reads or compares tenant, user or payload columns');
   if (/RETURNING/i.test(collapse)) problems.push('the statement returns row data');
+  // Step S4R: the shared key is tried as a transaction lock, in the same transaction, BEFORE the delete,
+  // and anything but a plain `true` stops the batch before it deletes.
+  const c = code(text);
+  const tries = [...c.matchAll(/\$queryRaw(?:<[^`]*?>)?`([^`]*)`/g)].map((m) =>
+    (m[1] ?? '').replace(/\s+/g, ' ').trim(),
+  );
+  if (tries.length !== 1) problems.push(`expected exactly one $queryRaw, found ${tries.length}`);
+  if (
+    tries[0] !==
+    'SELECT pg_try_advisory_xact_lock(hashtextextended(${MAINTENANCE_LOCK_NAME}::text, 0)) AS "got"'
+  )
+    problems.push('the batch does not try the shared key as a transaction lock');
+  const tryAt = c.search(/\$queryRaw/);
+  const deleteAt = c.search(/\$executeRaw`/);
+  if (tryAt < 0 || deleteAt < 0 || tryAt > deleteAt)
+    problems.push('the lock attempt does not come before the delete');
+  if (!/if \(taken\[0\]\?\.got !== true\) throw new RetentionBusyError\(\)/.test(c))
+    problems.push('a lock that is not plainly true does not stop the batch');
+  if (!/import \{ MAINTENANCE_LOCK_NAME \} from '\.\/maintenance-lock'/.test(text))
+    problems.push('the shared key name does not come from the lock module');
   // The statement's own report of what it removed is checked, and a breach rolls the batch back.
   if (!/if \(removed > limit\) throw new RetentionLimitError\(limit, removed\)/.test(code(text)))
     problems.push('the runtime check "removed > limit" is missing');
+  return problems;
+}
+
+/**
+ * What the lock file (step S4) must look like: a dedicated pg `Client` (never the shared pool, never
+ * Prisma) that runs exactly three SELECTs (take, check, release the one advisory lock), no data-changing
+ * SQL, no query other than those three, and no timer except the single bounded-close timeout.
+ */
+export function lockFileViolations(text: string): string[] {
+  const problems: string[] = [];
+  const c = code(text);
+  if (/prisma/i.test(c) || /@worksync\/database/.test(c))
+    problems.push('the lock file uses Prisma (the lock needs its own dedicated connection)');
+  if (/\bPool\b/.test(c)) problems.push('the lock file uses a connection pool');
+  if ((c.match(/\bnew Client\(/g) ?? []).length !== 1)
+    problems.push('expected exactly one dedicated `new Client(`');
+  const sqlConstants = [...c.matchAll(/const (\w+_SQL) =/g)].map((m) => m[1]);
+  if (sqlConstants.sort().join() !== 'HELD_SQL,TRY_LOCK_SQL,UNLOCK_SQL')
+    problems.push(
+      `expected exactly TRY_LOCK_SQL, UNLOCK_SQL and HELD_SQL, found ${sqlConstants.join()}`,
+    );
+  const queries = [...c.matchAll(/\.query(?:<[^>(]*>)?\(\s*([^,)\s]+)/g)].map((m) => m[1]);
+  if (queries.some((q) => !['TRY_LOCK_SQL', 'UNLOCK_SQL', 'HELD_SQL'].includes(q ?? '')))
+    problems.push('a query other than the three lock statements is run');
+  const statements = literals(text).filter((l) => /^\s*SELECT\b/i.test(l));
+  if (statements.length !== 3)
+    problems.push(`expected three SELECT statements, found ${statements.length}`);
+  if (statements.some((s) => FORBIDDEN_SQL.test(s.replace(/\$\{[^}]*\}/g, ' '))))
+    problems.push('a lock statement contains a data-changing word');
+  if (!statements.every((s) => /pg_(try_advisory_lock|advisory_unlock|locks)/.test(s)))
+    problems.push('a SELECT is not one of the three lock statements');
+  if ((c.match(/\bsetTimeout\(/g) ?? []).length > 1) problems.push('more than one timeout');
+  if (/\b(setInterval|setImmediate)\b/.test(c)) problems.push('a repeating timer');
   return problems;
 }
 
@@ -106,12 +161,17 @@ const sources = readdirSync(DIR)
   .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
   .map((f) => ({ file: f, text: readFileSync(join(DIR, f), 'utf8') }));
 const PRUNE = 'outbox-prune.ts';
+/** The maintenance lock (step S4): a pg connection that runs three SELECTs and holds a lock, nothing else. */
+const LOCK = 'maintenance-lock.ts';
 const others = sources.filter((s) => s.file !== PRUNE);
+/** Everything except the two files that have their own, stricter, rules below. */
+const plain = sources.filter((s) => s.file !== PRUNE && s.file !== LOCK);
 const prune = sources.find((s) => s.file === PRUNE)?.text ?? '';
 
-describe('retention module, step S2: one delete, one shape, nothing else', () => {
-  it('has exactly the files this step approved', () => {
+describe('retention module, steps S2 and S4: one delete, one shape, one lock, nothing else', () => {
+  it('has exactly the files these steps approved', () => {
     expect(sources.map((s) => s.file).sort()).toEqual([
+      'maintenance-lock.ts',
       'outbox-prune.ts',
       'retention-policy.ts',
       'retention.config.ts',
@@ -126,14 +186,14 @@ describe('retention module, step S2: one delete, one shape, nothing else', () =>
     expect(creates.every((c) => c?.endsWith('auditLog'))).toBe(true);
   });
 
-  it.each(others)(
-    '$file (not the prune file) contains no data-changing SQL, in any letter case',
+  it.each(plain)(
+    '$file (not the prune file or the lock file) contains no data-changing SQL, in any letter case',
     ({ text }) => {
       expect(forbiddenSql(text)).toEqual([]);
     },
   );
 
-  it.each(others)('$file runs raw SQL only as queries or SET statements', ({ text }) => {
+  it.each(plain)('$file runs raw SQL only as queries or SET statements', ({ text }) => {
     expect(unsafeSql(text).every((sql) => /^\s*SET\b/i.test(sql))).toBe(true);
     expect(code(text)).not.toMatch(/\$executeRaw`/);
     expect(code(text)).not.toMatch(/\$executeRawUnsafe\s*\(\s*[^'"`\s]/); // a variable could hide any SQL
@@ -143,8 +203,9 @@ describe('retention module, step S2: one delete, one shape, nothing else', () =>
     expect(pruneFileViolations(prune)).toEqual([]);
   });
 
-  it('the prune file runs the delete as the one tagged $executeRaw and everything else as SET LOCAL', () => {
+  it('the prune file runs the delete as the one tagged $executeRaw, the one shared-key try as the one $queryRaw, and everything else as SET LOCAL', () => {
     expect([...code(prune).matchAll(/\$executeRaw`/g)]).toHaveLength(1);
+    expect([...code(prune).matchAll(/\$queryRaw/g)]).toHaveLength(1);
     const sql = unsafeSql(prune);
     expect(sql).toHaveLength(2);
     expect(sql.every((x) => /^\s*SET LOCAL\b/i.test(x))).toBe(true);
@@ -156,9 +217,15 @@ describe('retention module, step S2: one delete, one shape, nothing else', () =>
     expect(code(text)).not.toMatch(/Date\.now\(\)/);
   });
 
-  it.each(sources)('$file has no timer, schedule, route or controller', ({ text }) => {
+  it.each(sources)('$file has no timer, schedule, route or controller', ({ file, text }) => {
+    // One exception, on purpose: the lock file bounds how long closing a hung connection may take
+    // (a single setTimeout, cleared; checked by `lockFileViolations`). It is a timeout, not a schedule.
+    const timers =
+      file === LOCK ? 'setInterval|setImmediate' : 'setInterval|setTimeout|setImmediate';
     expect(code(text)).not.toMatch(
-      /\b(setInterval|setTimeout|setImmediate|SchedulerRegistry|CronJob)\b|@(Cron|Interval|Timeout|Controller|Get|Post|Put|Patch|Delete)\b|node-cron|ScheduleModule/,
+      new RegExp(
+        `\\b(${timers}|SchedulerRegistry|CronJob)\\b|@(Cron|Interval|Timeout|Controller|Get|Post|Put|Patch|Delete)\\b|node-cron|ScheduleModule`,
+      ),
     );
     expect(code(text)).not.toMatch(/\bcontrollers\s*:/);
   });
@@ -190,6 +257,67 @@ describe('retention module, step S2: one delete, one shape, nothing else', () =>
       if (s.file === PRUNE) expect(lits).not.toMatch(/refresh_tokens|audit_logs/i);
       expect(code(s.text)).not.toMatch(/\.refreshToken\b/);
     }
+  });
+});
+
+describe('the maintenance lock file (step S4)', () => {
+  const lockText = sources.find((s) => s.file === LOCK)?.text ?? '';
+
+  it('is a dedicated connection that runs exactly the three lock statements', () => {
+    expect(lockFileViolations(lockText)).toEqual([]);
+  });
+
+  it('is the only file that opens a database connection of its own, and nothing else imports pg', () => {
+    for (const s of plain.concat(sources.filter((x) => x.file === PRUNE))) {
+      expect(`${s.file}: ${/from 'pg'/.test(code(s.text))}`).toMatch(/: false$/);
+    }
+    expect(code(lockText)).toMatch(/from 'pg'/);
+  });
+
+  it('takes the key from the database (hashtextextended), the same expression the backup tool uses', () => {
+    expect(lockText).toMatch(/const KEY = 'hashtextextended\(\$1::text, 0\)'/);
+    expect(lockText).toMatch(/MAINTENANCE_LOCK_NAME = 'worksync:maintenance'/);
+    expect(lockText).toMatch(/RETENTION_RUN_LOCK_NAME = 'worksync:retention-run'/);
+  });
+
+  it("holds the RUN key by default, never the shared key (the shared key is the batch transaction's)", () => {
+    expect(code(lockText)).toMatch(/options\.name \?\? RETENTION_RUN_LOCK_NAME/);
+    // The service must not take the shared key as a session lock: it would block its own batches.
+    const service = sources.find((s) => s.file === 'retention.service.ts')?.text ?? '';
+    expect(code(service)).not.toMatch(/MAINTENANCE_LOCK_NAME/);
+    expect(code(service)).not.toMatch(/tryAcquireMaintenanceLock\([^)]*name/);
+  });
+
+  const flagged = (edit: (text: string) => string) => {
+    const mutated = edit(lockText);
+    expect(mutated).not.toBe(lockText); // the sample must really change the file
+    return lockFileViolations(mutated);
+  };
+
+  it.each([
+    [
+      'uses the Prisma pool',
+      (t: string) => t + "\nimport { PrismaService } from '../prisma/prisma.service';\n",
+    ],
+    [
+      'uses a pool',
+      (t: string) => t.replace('new Client(', 'new Pool(').replace(/\bClient\b/g, 'Pool'),
+    ],
+    [
+      'runs another query',
+      (t: string) => t.replace('client.query(UNLOCK_SQL, [name])', "client.query('SELECT 1')"),
+    ],
+    [
+      'a fourth SQL constant',
+      (t: string) => t + "\nconst DROP_SQL = 'DROP TABLE outbox_events';\n",
+    ],
+    ['a repeating timer', (t: string) => t + '\nsetInterval(() => undefined, 1000);\n'],
+    [
+      'a data-changing word in a lock statement',
+      (t: string) => t.replace('AS "released"', 'AS "released" FROM (DELETE FROM x)'),
+    ],
+  ])('flags: %s', (_name, edit) => {
+    expect(flagged(edit as (t: string) => string).length).toBeGreaterThan(0);
   });
 });
 
@@ -236,6 +364,41 @@ describe('the prune-file check itself rejects each way the delete could be loose
     [
       'the runtime check removed',
       mutate(/if \(removed > limit\) throw new RetentionLimitError\(limit, removed\);/, ''),
+    ],
+    [
+      'the shared-key try-lock removed (the step S4R guarantee)',
+      mutate(/ *const taken = await tx\.\$queryRaw[\s\S]*?RetentionBusyError\(\);\n/, ''),
+    ],
+    [
+      'a busy answer no longer stops the batch',
+      mutate(/if \(taken\[0\]\?\.got !== true\) throw new RetentionBusyError\(\);/, ''),
+    ],
+    [
+      'only a false answer stops the batch (an empty answer would pass)',
+      mutate(/taken\[0\]\?\.got !== true/, 'taken[0]?.got === false'),
+    ],
+    [
+      'the try-lock taken on another key',
+      mutate(
+        /hashtextextended\(\$\{MAINTENANCE_LOCK_NAME\}::text, 0\)/,
+        "hashtextextended('x'::text, 0)",
+      ),
+    ],
+    [
+      'the try-lock taken as a session lock (it would outlive the transaction)',
+      mutate(/SELECT pg_try_advisory_xact_lock/, 'SELECT pg_try_advisory_lock'),
+    ],
+    [
+      'the try-lock moved after the delete',
+      (text: string) => {
+        const block =
+          text.match(
+            / *const taken = await tx\.\$queryRaw[\s\S]*?RetentionBusyError\(\);\n/,
+          )?.[0] ?? '';
+        return text
+          .replace(block, '')
+          .replace(/(\n *\/\/ Throwing inside the transaction)/, `\n${block}$1`);
+      },
     ],
     [
       'a second table deleted from',

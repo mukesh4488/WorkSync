@@ -1,0 +1,31 @@
+{"level":30,"time":1797315715997,"service":"backup","pid":1,"backupId":"20261215T062155Z","database":"ws-s4v-pg:5432/worksync_s4v","destination":"http://ws-s4v-offsite:9000/ws-s4v-backups","msg":"backup started"}
+{"level":30,"time":1797315716066,"service":"backup","pid":1,"waitedMs":15,"msg":"maintenance lock taken"}
+{"level":30,"time":1797315716363,"service":"backup","pid":1,"backupId":"20261215T062155Z","file":"database.dump.enc","encryptedBytes":575544,"ms":250,"msg":"uploaded"}
+{"level":30,"time":1797315716371,"service":"backup","pid":1,"heldMs":320,"msg":"maintenance lock released"}
+{"level":30,"time":1797315716388,"service":"backup","pid":1,"backupId":"20261215T062155Z","file":"files.tar.enc","encryptedBytes":1089,"ms":16,"msg":"uploaded"}
+{"level":30,"time":1797315716410,"service":"backup","pid":1,"backupId":"20261215T062155Z","files":2,"msg":"read back and verified"}
+{"level":30,"time":1797315716417,"service":"backup","pid":1,"backupId":"20261215T062155Z","objects":0,"encryptedBytes":576633,"migrations":15,"seconds":0,"msg":"backup complete"}
+{
+  "backupId": "20261215T062155Z",
+  "objects": 0,
+  "artifacts": [
+    {
+      "name": "database.dump.enc",
+      "role": "database",
+      "bytes": 575544,
+      "sha256": "5069337ca1b88da5e67f999814f49caa9bcb7bc0dd69fb4200d322bc8c86c3a3",
+      "plaintextBytes": 575479,
+      "plaintextSha256": "9688d5ebeda8f30dad3d552489eaf88caa5d8ce378f130449215a2378fd6a569",
+      "encryption": "aes-256-gcm-chunked-v1"
+    },
+    {
+      "name": "files.tar.enc",
+      "role": "files",
+      "bytes": 1089,
+      "sha256": "54c9fd817226a2269b7282ccdf1de64e03394ca63b8e20c5dac5d626224ab46a",
+      "plaintextBytes": 1024,
+      "plaintextSha256": "5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+      "encryption": "aes-256-gcm-chunked-v1"
+    }
+  ]
+}

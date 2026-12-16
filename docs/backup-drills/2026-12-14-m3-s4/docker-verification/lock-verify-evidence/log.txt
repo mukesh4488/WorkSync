@@ -1,0 +1,22 @@
+
+== S0 set-up: network, postgres:16-alpine, source MinIO, offsite MinIO, schema, data
+PostgreSQL 16.16 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+initial: total=20500 eligible=20000 protected=500
+
+== S1 the deletion switch stays off: real RetentionService, RETENTION_DELETE_ENABLED=false
+
+== S2 a BACKUP holds the lock (separate container): retention batches must change nothing
+
+== S3 a RETENTION batch holds its transaction open (separate container): backup must wait, then proceed
+exit code 1
+retention batch committed at 1797315683358, backup took the lock at 1797315685132 (exit 0)
+
+== S4 the run key is a DIFFERENT lock: one retention run at a time, and it never blocks a backup
+
+== S5 mixed version: an S4-style retention process holds the SHARED key for its whole run (session lock)
+
+== S6 contention: 2 retention containers in loops (10 s) against 4 sequential real backups
+
+== S7 final
+
+== cleanup (only ws-s4v-* resources created by this script)

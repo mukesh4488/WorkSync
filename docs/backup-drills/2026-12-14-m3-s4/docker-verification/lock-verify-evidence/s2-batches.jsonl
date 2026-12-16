@@ -1,0 +1,3 @@
+{"time":1797315657112,"who":"retention","event":"BATCH","n":1,"outcome":"busy","removed":0,"t0":1797315657105,"t1":1797315657112}
+{"time":1797315657116,"who":"retention","event":"BATCH","n":2,"outcome":"busy","removed":0,"t0":1797315657113,"t1":1797315657116}
+{"time":1797315657120,"who":"retention","event":"BATCH","n":3,"outcome":"busy","removed":0,"t0":1797315657118,"t1":1797315657120}

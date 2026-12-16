@@ -20,6 +20,7 @@ import {
   type ArtifactInfo,
   type SignedManifest,
 } from './manifest';
+import { holdingMaintenanceLock } from './maintenance-lock';
 import type { ObjectStore } from './objectStore';
 import type { Database } from './postgres';
 import { tarStream, type TarEntry } from './tar';
@@ -35,6 +36,8 @@ export interface BackupDeps {
   master: Buffer;
   keyId: string;
   verifyAfter: boolean;
+  /** How long to wait for the database's maintenance lock when another operation holds it (ADR-041, decision 11(a)). */
+  lockWaitMs: number;
   log: Logger;
   now?: () => Date;
 }
@@ -55,13 +58,6 @@ export async function runBackup(deps: BackupDeps): Promise<SignedManifest> {
 
   await destination.ensureBucket(deps.createBucket);
   await sourceFiles.ensureBucket(false);
-
-  // Read the schema state first: it is what a restore is checked against.
-  const serverVersion = await database.serverVersion();
-  const migrations = await database.appliedMigrations();
-  if (migrations.length === 0) {
-    throw new Error('the database has no applied migrations: this is not a WorkSync database');
-  }
 
   async function store(
     name: string,
@@ -99,7 +95,26 @@ export async function runBackup(deps: BackupDeps): Promise<SignedManifest> {
 
   // 1. The database first, then the files: an attachment row can then never point at a file that
   //    was uploaded after the files were archived (see docs/SETUP_GUIDE.md, "What a backup contains").
-  const databaseArtifact = await store(DATABASE_ARTIFACT, 'database', database.dump());
+  //
+  //    The maintenance lock (ADR-041, decision 11(a)) is held for the whole database phase: reading the
+  //    schema state and dumping. It is waited for, up to a bound, if a retention run (or a restore) holds
+  //    it, and then the backup FAILS (nothing is uploaded under a manifest). It is released as soon as
+  //    the database has been read: the files, the read-back and the manifest do not touch the database.
+  //    If the lock is lost during the dump, pg_dump is killed and the backup fails.
+  const lock = await database.acquireMaintenanceLock({ waitMs: deps.lockWaitMs, log });
+  const { serverVersion, migrations, databaseArtifact } = await holdingMaintenanceLock(
+    lock,
+    async (signal) => {
+      // Read the schema state first: it is what a restore is checked against.
+      const serverVersion = await database.serverVersion();
+      const migrations = await database.appliedMigrations();
+      if (migrations.length === 0) {
+        throw new Error('the database has no applied migrations: this is not a WorkSync database');
+      }
+      const databaseArtifact = await store(DATABASE_ARTIFACT, 'database', database.dump(signal));
+      return { serverVersion, migrations, databaseArtifact };
+    },
+  );
 
   let objectCount = 0;
   let totalBytes = 0;

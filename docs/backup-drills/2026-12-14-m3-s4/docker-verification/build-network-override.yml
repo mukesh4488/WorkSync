@@ -1,0 +1,10 @@
+# Sandbox build network only (this environment reaches package registries through a local proxy on the
+# host's loopback). Not part of the product: the product compose files are unchanged.
+services:
+  postgres: { build: { network: host, args: { HTTPS_PROXY: 'http://127.0.0.1:44399' } } }
+  migrate:  { build: { network: host, args: { HTTPS_PROXY: 'http://127.0.0.1:44399' } } }
+  api:      { build: { network: host, args: { HTTPS_PROXY: 'http://127.0.0.1:44399' } } }
+  worker:   { build: { network: host, args: { HTTPS_PROXY: 'http://127.0.0.1:44399' } } }
+  collab:   { build: { network: host, args: { HTTPS_PROXY: 'http://127.0.0.1:44399' } } }
+  web:      { build: { network: host, args: { HTTPS_PROXY: 'http://127.0.0.1:44399' } } }
+  backup:   { build: { network: host, args: { HTTPS_PROXY: 'http://127.0.0.1:44399' } } }

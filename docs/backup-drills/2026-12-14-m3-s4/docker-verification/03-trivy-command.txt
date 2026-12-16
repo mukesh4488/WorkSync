@@ -1,0 +1,1 @@
+HTTPS_PROXY=http://127.0.0.1:44399 SCAN_CA_BUNDLE=/root/.ccr/ca-bundle.crt infrastructure/docker/verify/scan-images.sh worksync/backup:s4r

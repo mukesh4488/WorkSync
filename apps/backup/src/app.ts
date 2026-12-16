@@ -3,6 +3,7 @@ import {
   assertOffsiteIsNotProduction,
   loadDestination,
   loadEncryptionKeyText,
+  loadLockWaitMs,
   loadRestoreTarget,
   loadSource,
   sameBucket,
@@ -59,6 +60,7 @@ export function buildBackupDeps(env: Env, log: Logger, verifyAfter: boolean): Ba
     master,
     keyId,
     verifyAfter,
+    lockWaitMs: loadLockWaitMs(env),
     log,
   };
 }
@@ -87,6 +89,7 @@ export function buildRestoreDeps(env: Env, log: Logger): RestoreDeps {
     ),
     targetIsLiveDatabase: live !== null && sameDatabase(target.databaseUrl, live.databaseUrl),
     targetIsLiveFiles: live !== null && sameBucket(target.files, live.files),
+    lockWaitMs: loadLockWaitMs(env),
     log,
   };
 }

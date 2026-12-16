@@ -1,7 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { Prisma } from '@worksync/database';
 import { PrismaService } from '../prisma/prisma.service';
-import { pruneCompletedOutboxBatch } from './outbox-prune';
+import {
+  tryAcquireMaintenanceLock,
+  type MaintenanceLockHandle,
+  type MaintenanceLockResult,
+} from './maintenance-lock';
+import { RetentionBusyError, pruneCompletedOutboxBatch } from './outbox-prune';
 import { RetentionConfig } from './retention.config';
 import {
   cutoffFor,
@@ -38,6 +43,9 @@ export const RETENTION_REASONS = {
   switchOff: 'deletion is switched off (RETENTION_DELETE_ENABLED is not true)',
   notReady: 'a backup or restore may be running on this database',
   stopped: 'a backup or restore may have started: the run stopped after a batch',
+  lockBusy: 'another retention run is running on this database',
+  batchBusy:
+    'another maintenance operation (a backup, a restore or a drill) is running: a batch changed nothing and the run stopped',
 } as const;
 
 export interface RetentionReport {
@@ -46,7 +54,8 @@ export interface RetentionReport {
    * `completed`: the run did what it set out to do (a dry run reports; an apply run deleted what the plan
    * allowed or everything there was). `refused`: apply was asked for while the switch is off; nothing was
    * read or changed. `skipped`: apply was allowed, but a backup or restore may be running; nothing was
-   * deleted. `stopped`: apply deleted some batches, then a backup or restore may have started.
+   * deleted. `stopped`: apply deleted some batches (or none), then a backup or restore started or may have
+   * started: the run stopped (`reason` says which check stopped it).
    */
   outcome: 'completed' | 'refused' | 'skipped' | 'stopped';
   reason?: string;
@@ -74,6 +83,14 @@ export interface RetentionReport {
     backupOrRestoreSessions: number;
     unreadableSessions: number;
   };
+  /**
+   * The RUN lock (`worksync:retention-run`, ADR-041 decision 11(a), steps S4 and S4R). `held`: this run held
+   * it from before the first delete to the end. `busy`: another retention run held it, so nothing was
+   * deleted. `not-taken`: a dry run (read only, no lock), or a run that ended before the lock was needed
+   * (refused, or the detector said no). A backup or restore holding the SHARED key shows up differently:
+   * as a `stopped` outcome (a batch refused), never as `busy`.
+   */
+  maintenanceLock: 'held' | 'busy' | 'not-taken';
   /**
    * What this run deleted. Refresh tokens are a literal zero: no code deletes them yet (step S3). A dry
    * run, a refused run and a skipped run delete nothing.
@@ -108,17 +125,29 @@ interface Measured {
  * database's clock. The report is aggregate counts for the whole database, never per tenant or per user.
  *
  * The order of an apply run is fixed, and every step fails closed:
- *   1. switch off, or a backup/restore may be running  ->  nothing is deleted (audited as refused/skipped);
+ *   1. switch off  ->  nothing is read or deleted (audited as refused);
  *   2. the plan is read in the read-only snapshot (the same read a dry run does);
- *   3. a "started" audit entry is written BEFORE the first delete; if that fails, nothing is deleted;
- *   4. batches, each its own short transaction, never more than the batch size and never more than the
- *      run's allowance; the detector is read again before every batch after the first;
- *   5. the final audit entry; if it cannot be written the run fails (the counts go to the error log).
- * Refresh tokens are not pruned (step S3), and nothing here runs on a schedule (step S4).
+ *   3. a backup/restore may be running (the detector)  ->  nothing is deleted (audited as skipped);
+ *   4. the RUN lock (`worksync:retention-run`) is taken on a dedicated connection (step S4): held by another
+ *      retention run  ->  nothing is deleted (audited as skipped); it cannot be taken or checked  ->  the
+ *      run fails (audited), because "unknown" is never read as "free";
+ *   5. a "started" audit entry is written BEFORE the first delete; if that fails, nothing is deleted;
+ *   6. batches, each its own short transaction, never more than the batch size and never more than the
+ *      run's allowance; before EVERY batch the run lock is confirmed with the database (a lost lock fails
+ *      the run) and, after the first, the detector is read again. INSIDE every batch transaction, before
+ *      its DELETE, the shared maintenance key (the backup tool's `worksync:maintenance`) is tried as a
+ *      transaction lock (step S4R, `outbox-prune.ts`): held by a backup or restore  ->  that batch
+ *      deleted nothing and the run stops (audited as stopped). This is what keeps a delete from ever
+ *      overlapping a backup or restore, whatever happens to the run lock's connection;
+ *   7. the final audit entry (the run lock is still held), then the run lock is released; if the entry cannot be
+ *      written the run fails (the counts go to the error log). The lock is released on every path.
+ * Refresh tokens are not pruned (step S3), and nothing here runs on a schedule.
  */
 @Injectable()
-export class RetentionService {
+export class RetentionService implements OnModuleDestroy {
   private readonly log = new Logger(RetentionService.name);
+  /** Locks this process holds right now, so shutting down in the middle of a run releases them. */
+  private heldLocks: MaintenanceLockHandle[] = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -136,6 +165,7 @@ export class RetentionService {
       limits,
       deleted: { outbox: 0, refreshTokens: 0 as const },
       batchesRun: 0,
+      maintenanceLock: 'not-taken' as 'held' | 'busy' | 'not-taken',
     };
 
     if (mode === 'apply' && !deletionEnabled) {
@@ -196,13 +226,48 @@ export class RetentionService {
         started,
       );
     }
-    return this.apply(
-      measuredReport,
-      measured.outboxCutoff,
-      plan.outbox.wouldDelete,
-      settings,
-      started,
-    );
+
+    // The maintenance lock (ADR-041, decision 11(a)), taken BEFORE anything is announced or deleted.
+    let acquired: MaintenanceLockResult;
+    try {
+      acquired = await this.acquireMaintenanceLock();
+    } catch (error) {
+      // The lock could not be taken or checked: its state is unknown, which is never "free".
+      await this.recordFailure(mode, limits, error, base.deleted.outbox, base.batchesRun);
+      throw error;
+    }
+    if (!acquired.acquired) {
+      return this.finish(
+        {
+          ...measuredReport,
+          maintenanceLock: 'busy' as const,
+          outcome: 'skipped' as const,
+          reason: RETENTION_REASONS.lockBusy,
+        },
+        started,
+      );
+    }
+    const lock = acquired.lock;
+    this.heldLocks.push(lock);
+    try {
+      return await this.apply(
+        { ...measuredReport, maintenanceLock: 'held' as const },
+        measured.outboxCutoff,
+        plan.outbox.wouldDelete,
+        settings,
+        started,
+        lock,
+      );
+    } finally {
+      // Success, failure or shutdown: the lock never outlives the run.
+      this.heldLocks = this.heldLocks.filter((held) => held !== lock);
+      await lock.release();
+    }
+  }
+
+  /** A process that is shutting down in the middle of a run gives its lock back (and the run then fails). */
+  async onModuleDestroy(): Promise<void> {
+    await Promise.all(this.heldLocks.map((lock) => lock.release()));
   }
 
   /** The delete phase of an apply run (see the class comment for the order and why). */
@@ -212,6 +277,7 @@ export class RetentionService {
     allowed: number,
     settings: RetentionSettings,
     started: number,
+    lock: MaintenanceLockHandle,
   ): Promise<RetentionReport> {
     const limits = measuredReport.limits;
     // Nothing to delete: no delete statement will run, so there is nothing to announce first.
@@ -222,15 +288,29 @@ export class RetentionService {
 
     let deleted = 0;
     let batches = 0;
-    let stoppedEarly = false;
+    let stoppedReason: string | undefined;
     try {
       while (deleted < allowed) {
+        // Before EVERY batch: ask the database, on the run lock's own connection, whether it is still
+        // held. A lost lock throws, and the run fails with what it has deleted so far recorded.
+        await lock.assertHeld();
         if (batches > 0 && (await this.coordinationNow()) !== 'clear') {
-          stoppedEarly = true;
+          stoppedReason = RETENTION_REASONS.stopped;
           break;
         }
         const limit = nextBatchLimit(settings.batchSize, allowed, deleted);
-        const removed = await this.pruneBatch(cutoff, limit);
+        let removed: number;
+        try {
+          removed = await this.pruneBatch(cutoff, limit);
+        } catch (error) {
+          if (error instanceof RetentionBusyError) {
+            // The batch's own transaction found the shared key held (a backup or restore started): it
+            // deleted nothing. This is a stop, not a failure: earlier batches stay done and are reported.
+            stoppedReason = RETENTION_REASONS.batchBusy;
+            break;
+          }
+          throw error;
+        }
         batches += 1;
         deleted += removed;
         if (removed < limit) break; // fewer than asked for: nothing more is eligible right now
@@ -242,8 +322,8 @@ export class RetentionService {
 
     const report = {
       ...measuredReport,
-      outcome: stoppedEarly ? ('stopped' as const) : ('completed' as const),
-      ...(stoppedEarly ? { reason: RETENTION_REASONS.stopped } : {}),
+      outcome: stoppedReason ? ('stopped' as const) : ('completed' as const),
+      ...(stoppedReason ? { reason: stoppedReason } : {}),
       deleted: { outbox: deleted, refreshTokens: 0 as const },
       batchesRun: batches,
     };
@@ -258,9 +338,23 @@ export class RetentionService {
     }
   }
 
-  /** One delete statement (a method, so a test can make it fail or watch its limit). */
+  /**
+   * One delete batch (a method, so a test can make it fail or watch its limit). It takes the shared
+   * maintenance key inside its own transaction before deleting, and throws RetentionBusyError, having
+   * deleted nothing, when a backup or restore holds it (see `pruneCompletedOutboxBatch`).
+   */
   protected pruneBatch(cutoff: Date, limit: number): Promise<number> {
     return pruneCompletedOutboxBatch(this.prisma, cutoff, limit);
+  }
+
+  /**
+   * Takes the RUN lock (`worksync:retention-run`) on a dedicated connection, once, without waiting (a
+   * method, so a test can make it busy, make it fail, or hand in a lock that breaks). It keeps two
+   * retention runs apart; it is NOT what keeps a delete away from a backup (the shared key, inside each
+   * batch transaction, does that).
+   */
+  protected acquireMaintenanceLock(): Promise<MaintenanceLockResult> {
+    return tryAcquireMaintenanceLock(this.config.databaseUrl);
   }
 
   /** The backup/restore detector read afresh (not from the run's snapshot). Anything but clear stops apply. */

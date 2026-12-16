@@ -64,11 +64,85 @@ describe('tar', () => {
   });
 
   it('is a standard tar (busybox/GNU tar can list it)', async () => {
-    const tar = await collect(tarStream(entries(items), 1_700_000_000));
     const { spawnSync } = await import('node:child_process');
+    const list = (archive: Buffer) => {
+      const result = spawnSync('tar', ['tf', '-'], { input: archive });
+      const stdout = result.stdout?.toString() ?? '';
+      return {
+        status: result.status,
+        signal: result.signal,
+        spawnError: result.error?.message,
+        stdout,
+        lines: stdout.trim().split(/\r?\n/),
+        stderr: result.stderr?.toString() ?? '',
+      };
+    };
+    const tar = await collect(tarStream(entries(items), 1_700_000_000));
+    const full = list(tar);
+    // A failure must say what the tool did, not only that it failed: the exit status, the signal, any
+    // spawn error, the tool's own words on stderr and stdout (JSON, so line endings and odd bytes show),
+    // its version, and what it does with each entry on its own (which entry it objects to).
+    // No failure is excused: every entry must list, with a status of 0, on every platform.
+    const explain = async (what: string, run: typeof full): Promise<never> => {
+      const version = spawnSync('tar', ['--version']);
+      const perEntry: Record<string, unknown>[] = [];
+      for (const item of items) {
+        const one = list(await collect(tarStream(entries([item]), 1_700_000_000)));
+        perEntry.push({
+          key: item.key.length > 60 ? `${item.key.slice(0, 60)}...` : item.key,
+          status: one.status,
+          stderr: one.stderr,
+          stdout: one.stdout,
+        });
+      }
+      throw new Error(
+        `${what}\n` +
+          JSON.stringify(
+            {
+              status: run.status,
+              signal: run.signal,
+              spawnError: run.spawnError,
+              stderr: run.stderr,
+              stdout: run.stdout,
+              toolVersion: version.stdout?.toString().split(/\r?\n/)[0] ?? version.error?.message,
+              platform: process.platform,
+              locale: {
+                LC_ALL: process.env.LC_ALL ?? '(unset)',
+                LANG: process.env.LANG ?? '(unset)',
+              },
+              perEntry,
+            },
+            null,
+            2,
+          ),
+      );
+    };
+    if (full.status !== 0 || full.lines.length !== 4) {
+      await explain('tar did not list the archive: expected status 0 and 4 entries', full);
+    }
+    expect(full.status).toBe(0);
+    expect(full.lines).toHaveLength(4);
+  });
+
+  it('lists the exact entry "unicode/файл ✓ with spaces.txt" on its own (bsdtar 3.8.9 on Windows rejected it)', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const key = 'unicode/файл ✓ with spaces.txt';
+    const tar = await collect(
+      tarStream(
+        entries([{ key, data: Buffer.from('x'), contentType: 'text/plain; charset=utf-8' }]),
+        1_700_000_000,
+      ),
+    );
     const result = spawnSync('tar', ['tf', '-'], { input: tar });
+    const stderr = result.stderr?.toString() ?? '';
+    const stdout = result.stdout?.toString() ?? '';
+    if (result.status !== 0 || /unreadable filename/i.test(stderr)) {
+      throw new Error(
+        `tar rejected the entry ${JSON.stringify(key)}: ${JSON.stringify({ status: result.status, stderr, stdout }, null, 2)}`,
+      );
+    }
     expect(result.status).toBe(0);
-    expect(result.stdout.toString().trim().split('\n')).toHaveLength(4);
+    expect(stdout.trim().split(/\r?\n/)).toHaveLength(1);
   });
 
   it('refuses a body that does not match its announced size', async () => {

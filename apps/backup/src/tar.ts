@@ -6,6 +6,13 @@
  * object's real key (`path`, any length, any characters) and its content type
  * (`WORKSYNC.contentType`), then a regular-file entry named `objects/<n>`. Only this reader ever
  * turns a key back into a storage key; keys are never used as file-system paths.
+ *
+ * A key with a non-ASCII character is written with `hdrcharset=BINARY` ahead of its `path`. The path
+ * bytes are still UTF-8 and this reader always decodes them as UTF-8; the record only tells other tools
+ * not to translate them. Without it, bsdtar (tar.exe on Windows 3.8.9) converts the path to the
+ * process's ANSI code page when it lists the archive, cannot represent e.g. Cyrillic or a check mark
+ * there, and rejects the entry ("Archive entry has empty or unreadable filename ... skipping", exit 1).
+ * Keys that are pure ASCII are written exactly as before, byte for byte.
  */
 import { Readable } from 'node:stream';
 import { IntegrityError } from './errors';
@@ -51,6 +58,11 @@ function header(name: string, size: number, mtime: number, type: '0' | 'x'): Buf
   return block;
 }
 
+/** True when every character is ASCII (one byte each in UTF-8). */
+function isAscii(text: string): boolean {
+  return Buffer.byteLength(text, 'utf8') === text.length;
+}
+
 function padding(size: number): Buffer {
   return Buffer.alloc((BLOCK - (size % BLOCK)) % BLOCK);
 }
@@ -73,7 +85,10 @@ export async function* tarStream(
     if (!Number.isInteger(entry.size) || entry.size < 0 || entry.size > MAX_ENTRY_BYTES) {
       throw new RangeError(`object "${entry.key}" has a size that cannot be archived`);
     }
-    const records = [paxRecord('path', entry.key)];
+    // POSIX.1-2008 pax: `hdrcharset=BINARY` means "do not translate the path". It must come first.
+    const records = !isAscii(entry.key)
+      ? [paxRecord('hdrcharset', 'BINARY'), paxRecord('path', entry.key)]
+      : [paxRecord('path', entry.key)];
     if (entry.contentType) records.push(paxRecord('WORKSYNC.contentType', entry.contentType));
     const pax = Buffer.concat(records);
     yield header(`PaxHeader/${index}`, pax.length, mtimeSeconds, 'x');

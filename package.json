@@ -26,7 +26,7 @@
     "dev:web": "npm run dev -w @worksync/web",
     "dev:worker": "npm run build:packages && npm run dev -w @worksync/worker",
     "test": "npm run test -w @worksync/api && npm run test -w @worksync/web && npm run test -w @worksync/collaboration && npm run test -w @worksync/backup",
-    "test:e2e": "npm run test:e2e -w @worksync/api",
+    "test:e2e": "npm run test:e2e -w @worksync/api && npm run test:integration -w @worksync/backup",
     "db:migrate": "npm run migrate:dev -w @worksync/database",
     "db:studio": "npm run studio -w @worksync/database",
     "docker:up": "docker compose up -d",

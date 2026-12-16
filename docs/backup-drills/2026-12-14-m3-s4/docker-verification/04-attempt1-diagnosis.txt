@@ -1,0 +1,6 @@
+Attempt 1 (restore-drill.sh all, default TLS_FRONT_CERT_DIR=/tmp/worksync-tls):
+stages build..restore passed; the restored-app step (verify-restored-app.mjs) failed with
+CERT_HAS_EXPIRED. Cause: the throw-away self-signed cert left in /tmp/worksync-tls by an earlier
+session (generated 2026-12-06 with -days 7, notAfter 2026-12-13) was reused because the script
+only creates one when tls.crt is missing. Environment artefact, not product code.
+Remedy: rerun with a fresh TLS_FRONT_CERT_DIR (the old cert dir is left untouched).
